@@ -36,3 +36,6 @@ marketing/seo-tracking/mailerlite-sync.jsonl
 
 # Session working notes from the superpowers/SDD flow (local evidence, not source)
 .superpowers/
+
+# Licensed music bed for walkthroughs (Storyblocks; licence does not allow redistribution)
+media/audio/storyblocks-*.wav
