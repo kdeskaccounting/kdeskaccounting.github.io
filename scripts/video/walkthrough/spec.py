@@ -1,0 +1,125 @@
+"""Load and validate walkthrough.yaml, and write the narrate.py-compatible spec.
+
+Only the standard library at module top; yaml is imported inside the functions that need it.
+"""
+import os
+import re
+
+ACTIONS = {"tab", "select", "type", "scroll", "move", "key"}
+EDGES = {"start", "end"}
+# Product price figures (R1) and the words "price"/"priced". Other dollar amounts are allowed.
+_PRICES = r"(?:49|79|97|149|249|599|1,?997)"
+PRICE_RE = re.compile(
+    rf"\$\s?{_PRICES}(?:\.00)?\b|\b{_PRICES}(?:\.00)?\s+dollars\b|\bpriced?\b", re.I)
+CPA_RE = re.compile(r"\bCPA\b|audit[- ]ready", re.I)
+VOICE_KEYS = {"voice", "voice_id"}
+
+
+class SpecError(ValueError):
+    pass
+
+
+def _forbid_voice(node, path="spec"):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if str(k) in VOICE_KEYS:
+                raise SpecError(f"{path}: key {k!r} is forbidden (the voice id is resolved at "
+                                "runtime and never written to a spec)")
+            _forbid_voice(v, f"{path}.{k}")
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            _forbid_voice(v, f"{path}[{i}]")
+
+
+def _check_copy(text, where):
+    if PRICE_RE.search(text):
+        raise SpecError(f"{where}: prices are never spoken or captioned: {text!r}")
+    if CPA_RE.search(text):
+        raise SpecError(f"{where}: never say 'CPA' or 'audit-ready': {text!r}")
+
+
+def _check_on(on, where):
+    if not isinstance(on, dict) or not isinstance(on.get("word"), str) or not on["word"]:
+        raise SpecError(f"{where}: `on` needs a `word`")
+    if "edge" in on and on["edge"] not in EDGES:
+        raise SpecError(f"{where}: edge must be start or end, got {on['edge']!r}")
+    if "nth" in on and (not isinstance(on["nth"], int) or on["nth"] < 1):
+        raise SpecError(f"{where}: nth must be an integer >= 1")
+
+
+def _check_action(act, where):
+    if not isinstance(act, dict):
+        raise SpecError(f"{where}: action must be a mapping")
+    do = act.get("do")
+    if do not in ACTIONS:
+        raise SpecError(f"{where}: unknown action {do!r}; allowed: {sorted(ACTIONS)}")
+    _check_on(act.get("on"), where)
+    need = {"tab": ("sheet",), "type": ("text",), "scroll": ("to",), "move": ("cell",),
+            "key": ("combo",)}.get(do, ())
+    for f in need:
+        if f not in act:
+            raise SpecError(f"{where}: `{do}` needs `{f}`")
+    if do == "select" and "cell" not in act and "range" not in act:
+        raise SpecError(f"{where}: `select` needs `cell` or `range`")
+    if do == "key":
+        combo = re.sub(r"\s+", "", str(act["combo"])).lower()
+        if combo == "alt+down":
+            raise SpecError(f"{where}: key combo alt+down opens a dropdown; dropdowns are forbidden")
+
+
+def _validate(spec):
+    if not isinstance(spec, dict):
+        raise SpecError("spec must be a mapping")
+    _forbid_voice(spec)
+    for k in ("slug", "product", "beats"):
+        if not spec.get(k):
+            raise SpecError(f"missing required key {k!r}")
+    beats = spec["beats"]
+    if not isinstance(beats, list):
+        raise SpecError("beats must be a list")
+    seen = set()
+    for i, beat in enumerate(beats):
+        if not isinstance(beat, dict) or not beat.get("id"):
+            raise SpecError(f"beat #{i + 1}: missing `id`")
+        bid = beat["id"]
+        if bid in seen:
+            raise SpecError(f"beat {bid}: duplicate id")
+        seen.add(bid)
+        where = f"beat {bid}"
+        if not isinstance(beat.get("narration"), str) or not beat["narration"].strip():
+            raise SpecError(f"{where}: missing narration")
+        _check_copy(beat["narration"], where)
+        cap = beat.get("caption")
+        if cap is not None:
+            if not isinstance(cap, dict) or not isinstance(cap.get("text"), str):
+                raise SpecError(f"{where}: caption needs `text`")
+            _check_copy(cap["text"], f"{where} caption")
+            _check_on(cap.get("on"), f"{where} caption")
+        for j, act in enumerate(beat.get("actions") or []):
+            _check_action(act, f"{where} action #{j + 1}")
+    say = spec.get("say")
+    if say is not None and not (isinstance(say, dict) and
+                                all(isinstance(k, str) and isinstance(v, str) for k, v in say.items())):
+        raise SpecError("say must be a mapping of word to respelling")
+
+
+def load(path):
+    import yaml
+    with open(os.path.expanduser(path), encoding="utf-8") as f:
+        spec = yaml.safe_load(f)
+    _validate(spec)
+    if isinstance(spec.get("source"), str):
+        spec["source"] = os.path.expanduser(spec["source"])
+    return spec
+
+
+def narrate_spec(spec, out_path):
+    """Write a narrate.py spec: one scene per beat, tts without a voice. Returns out_path."""
+    import yaml
+    tts = {k: v for k, v in (spec.get("tts") or {}).items() if k not in VOICE_KEYS}
+    if spec.get("say"):
+        tts["say"] = dict(spec["say"])
+    data = {"scenes": [{"narration": b["narration"]} for b in spec["beats"]], "tts": tts}
+    with open(out_path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
+    return out_path
