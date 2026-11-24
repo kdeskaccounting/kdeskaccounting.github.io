@@ -426,3 +426,25 @@ def test_open_and_pin_passes_workbook_name_r20(monkeypatch):
     monkeypatch.setattr(excel, "pin", lambda *a, **k: None)
     bw._open_and_pin(dict(bw.PROOF_SPEC))
     assert seen["name"] == "ASC 842 Lease Accounting Workbook.xlsx"
+
+
+def test_open_and_pin_homes_the_first_sheet_the_script_uses(monkeypatch):
+    import build_walkthrough as bw
+    from walkthrough import excel
+    seen = []
+    monkeypatch.setattr(excel, "open_copy", lambda src, md5, **k: "/x")
+    monkeypatch.setattr(excel, "pin", lambda *a, **k: None)
+    monkeypatch.setattr(excel, "select", lambda ref, home=False: seen.append((ref, home)))
+    spec = {"source": "s", "source_md5": "m", "beats": [
+        {"id": "intro", "camera": {"focus": "window"},
+         "actions": [{"do": "move", "cell": "Instructions!B12"}]}]}
+    bw._open_and_pin(spec)
+    assert seen == [("Instructions!A1", True)]
+
+
+def test_start_sheet_prefers_camera_focus_then_tab():
+    import build_walkthrough as bw
+    assert bw.start_sheet({"beats": [{"camera": {"focus": "Lease Data!H4:P9"}}]}) == "Lease Data"
+    assert bw.start_sheet({"beats": [{"camera": {"focus": "window"},
+                                      "actions": [{"do": "tab", "sheet": "Setup"}]}]}) == "Setup"
+    assert bw.start_sheet({"beats": [{"camera": {"focus": "window"}}]}) is None

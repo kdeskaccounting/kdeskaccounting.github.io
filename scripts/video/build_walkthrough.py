@@ -150,7 +150,30 @@ def _open_and_pin(spec):
     excel.open_copy(spec["source"], spec["source_md5"], name=spec.get("workbook_name"))
     w = spec.get("window") or {}
     excel.pin(w.get("width", 1440), w.get("height", 860), w.get("zoom", 125))
+    # The saved file may open on any tab: start on the first sheet the script uses, homed,
+    # so the opening beat's actions find their sheet active (before capture starts).
+    start = start_sheet(spec)
+    if start:
+        excel.select(f"{start}!A1", home=True)
     return excel
+
+
+def start_sheet(spec):
+    """The sheet the video opens on: the first sheet named by the first beat's camera focus
+    or actions (a `tab` action names `sheet`; others name a `cell`/`range` ref)."""
+    from walkthrough import excel
+    beat = (spec.get("beats") or [{}])[0]
+    refs = [(beat.get("camera") or {}).get("focus")]
+    for act in beat.get("actions") or []:
+        if act.get("do") == "tab":
+            return act.get("sheet")
+        refs += [act.get("cell"), act.get("range")]
+    for r in refs:
+        if r and r != "window":
+            sheet, _ = excel.parse_ref(r)
+            if sheet:
+                return sheet
+    return None
 
 
 def rehearse_stage(spec_path, out_root=None):
