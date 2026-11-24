@@ -1,6 +1,6 @@
 # Premium product walkthroughs — design (2026-11-23)
 
-Status: draft for Stephen's review.
+Status: for Stephen's approval (builder check done).
 
 ## Why
 
@@ -38,8 +38,11 @@ until he approves it. Lessons from his review apply to all of them.
 
 ## The look (Stephen chose option B)
 
-Reference mockup: `.superpowers/brainstorm/…/content/frame-look-v2.html`. It is local only;
-the still below describes it.
+![Option B still](assets/2026-11-23-walkthrough-frame-b.png)
+
+This still is the approved composition: window size and position, caption plate bottom-centre,
+photo bubble bottom-left. The photo here is a placeholder, so his picture is not committed to
+this public repo.
 
 - **Frame.** 1920×1080. Real Excel's window, including its title bar showing the workbook name,
   floats on the KDesk navy background: a radial gradient from #24406A to #0E1B2E. The window has
@@ -88,6 +91,10 @@ the still below describes it.
     elevenlabs`. It writes `scene_NN.words.json` word timings.
   - Run `--dry-run` for the character and credit estimate before the first paid synthesis.
   - Synthesis is billed, and the cache avoids paying twice. Don't tune by re-synthesising.
+  - **Credits (Stephen: "we'll find out").** Go ahead on the current plan. If ElevenLabs
+    refuses for quota (HTTP 401 `quota_exceeded`, or 402), stop and tell Stephen how many
+    characters are left to narrate. Never buy credits or change the plan, and never fall back
+    to another voice.
 - **Actions keyed to words.** The script says what happens on which word, for example: "on
   'rate', select Setup!C11 and type 5.25". The recorder waits for each action's word time. So
   the narration is synthesised first and the recording follows its timeline.
@@ -107,6 +114,24 @@ the still below describes it.
   - Close it without saving.
   - Show the file's own sample data. Any input typed on camera must make the workbook do
     something true and visible.
+
+## Calls made after the builder check (Claude's, for Stephen to check)
+
+- **A separate walkthrough spec.** Each video gets its own `marketing/video/<slug>/walkthrough.yaml`,
+  holding the narration, the action timeline, the source file and the captions. The existing
+  `scenes.yaml` files are left alone, so the Shorts, covers and old posters don't change.
+- **Stephen reviews the script with its actions inline.** He reads one document per video. Each
+  beat shows its narration with the actions marked on their trigger words, like
+  `[on "rate": select Setup!C11, type 5.25]`. That way he approves what will be typed as well as
+  what will be said.
+- **Excel's interface.**
+  - The ribbon is collapsed to tabs only, which leaves more room for cells.
+  - The account name, avatar and Share button are masked in post with a flat patch in the
+    title-bar colour. Stephen doesn't have to sign out.
+  - The window title shows only the workbook name.
+- **Recording sessions are booked, not unattended.** Stephen says "go" when the Mac is free.
+  The run keeps the Mac awake with `caffeinate` for its own duration only. No system settings
+  are changed, and auto-lock and sleep return to normal when it exits.
 
 ## Constraints
 
