@@ -1,12 +1,13 @@
 # Music bed for the product walkthroughs (walkthrough/audio.load_bed).
-# Storyblocks Label track "Balanced Thinking (Snip)" by Oleksii Abramovych, stock item 353479029
-# https://www.storyblocks.com/audio/stock/balanced-thinking-snip-353479029
-# Licensed on KDesk's Storyblocks account 2026-11-23; not PRO-registered (no YouTube Content ID claim).
+# Storyblocks Label track "Flowering (Piano)" by Emi Nishida, stock item 351741631
+# https://www.storyblocks.com/audio/stock/flowering-piano-351741631
+# Licensed on KDesk's Storyblocks account 2026-11-24; not PRO-registered (no YouTube Content ID claim).
+# Replaced "Balanced Thinking (Snip)" (353479029) at Stephen's G4 review: its snaps didn't fit.
 # The WAV itself is gitignored (the licence does not allow redistributing the file); re-download from the
-# Storyblocks MCP with stock item 353479029 into the path below on a fresh checkout.
+# Storyblocks MCP with stock item 351741631 into the path below on a fresh checkout.
 bed:
-  src: media/audio/storyblocks-353479029-balanced-thinking-snip.wav
-  lufs: -39.2          # measured with ffmpeg ebur128, integrated, 2026-11-23
-  target_lufs: -22
+  src: media/audio/storyblocks-351741631-flowering-piano.wav
+  lufs: -21.8          # measured with ffmpeg ebur128, integrated, 2026-11-24
+  target_lufs: -26     # Stephen G4: quieter than the first cut's -22
   fade_in: 0.6
   fade_out: 1.2
