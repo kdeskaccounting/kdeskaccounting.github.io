@@ -4,9 +4,10 @@
 # Licensed on KDesk's Storyblocks account 2026-11-24; not PRO-registered (no YouTube Content ID claim).
 # Replaced "Balanced Thinking (Snip)" (353479029) at Stephen's G4 review: its snaps didn't fit.
 # The WAV itself is gitignored (the licence does not allow redistributing the file); re-download from the
-# Storyblocks MCP with stock item 351741631 into the path below on a fresh checkout.
+# Storyblocks MCP with stock item 351741631, then build the -x2 file below with
+#   ffmpeg -i T.wav -i T.wav -filter_complex "[0:a][1:a]acrossfade=d=4:c1=tri:c2=tri" T-x2.wav
 bed:
-  src: media/audio/storyblocks-351741631-flowering-piano.wav
+  src: media/audio/storyblocks-351741631-flowering-piano-x2.wav   # the track twice, 4 s crossfade (video outlasts one play)
   lufs: -21.8          # measured with ffmpeg ebur128, integrated, 2026-11-24
   target_lufs: -26     # Stephen G4: quieter than the first cut's -22
   fade_in: 0.6
