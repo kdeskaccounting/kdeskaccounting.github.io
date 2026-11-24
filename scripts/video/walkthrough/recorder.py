@@ -1,0 +1,303 @@
+"""Live run and rehearsal: drive real Excel through kdrec, keyed to timeline event times.
+
+run(events, excel=, kdrec=, out_dir=) takes the injected `excel` module (excel.py) and
+`kdrec` module (kdrec.py) so tests use fakes.
+
+Live (record): start `kdrec record` on the temp workbook's window, then for each event wait
+until first_pts + event t. Shortly before each action (CHECK_LEAD s) it checks:
+  - the kill file (default build/walkthrough/STOP) is absent;
+  - `kdrec front`: the frontmost app is Excel and its frontmost layer-0 window is the temp
+    workbook (title == its name, with or without extension), at the bounds it started at;
+  - excel.dialog_present() is None (no other Excel window at any layer);
+  - excel.grid_signature() is unchanged (R11: an in-window bar such as Protected View or
+    "update links" shrinks the grid area and would shift every calibrated cell rect).
+Any failure raises RunAborted and writes ABORTED (the reason) into out_dir: the partial
+capture is invalid. Each action appends {event_index, target_t, actual_start, actual_end}
+to events.jsonl, on the kdrec host clock relative to the first captured frame (first_pts).
+It also writes record.json (kdrec start/stop info) and rects.json (R6): every ref the spec
+uses -> its rect in captured-window PIXELS, measured when that ref's sheet is first active.
+
+Rehearse: no capture, no waits (a short settle between actions). Returns {ref: value} for
+every expect key, read after that beat's actions. Same safety checks.
+
+Stdlib only.
+"""
+import json
+import os
+import time
+
+from . import kdrec as _kdrec_mod
+
+EXCEL_BUNDLE = "com.microsoft.Excel"
+CAPTURE_FPS = 60
+CHECK_LEAD = 0.35        # s before an event's target time to run the safety checks
+MOVE_MS = 420            # pointer travel for tab/select/move
+REHEARSE_SETTLE = 0.3    # s after each rehearsal action and before reading values
+BOUNDS_TOL = 1.0         # pt
+SIG_TOL = 0.5            # pt
+
+
+class RunAborted(RuntimeError):
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+# ---- pure helpers ---------------------------------------------------------------------------
+
+def to_pixels(rect, frame, scale):
+    """Global screen points (x, y, w, h) -> captured-window pixels {x, y, w, h}."""
+    x, y, w, h = (float(v) for v in rect)
+    s = float(scale)
+    return {"x": (x - float(frame["x"])) * s, "y": (y - float(frame["y"])) * s,
+            "w": w * s, "h": h * s}
+
+
+def centre(rect):
+    x, y, w, h = rect
+    return x + w / 2.0, y + h / 2.0
+
+
+def values_match(want, got, rel=1e-9):
+    if want is None or got is None:
+        return want is got
+    if isinstance(want, bool) or isinstance(got, bool):
+        return want == got
+    if isinstance(want, (int, float)) and isinstance(got, (int, float)):
+        return abs(float(want) - float(got)) <= rel * max(1.0, abs(float(want)))
+    return str(want) == str(got)
+
+
+def _sheet_of(ref):
+    return ref.split("!", 1)[0].strip("'").replace("''", "'") if "!" in ref else None
+
+
+def _first_cell(ref):
+    if ":" not in ref:
+        return ref
+    sheet, _, cells = ref.rpartition("!")
+    first = cells.split(":", 1)[0]
+    return f"{sheet}!{first}" if sheet else first
+
+
+def _stem(name):
+    return os.path.splitext(name)[0]
+
+
+# ---- the run --------------------------------------------------------------------------------
+
+class _Run:
+    def __init__(self, excel, kdrec, out_dir, kill_file, clock, sleep, rehearse):
+        self.excel, self.kdrec, self.out_dir = excel, kdrec, out_dir
+        self.kill_file, self.now, self.sleep = kill_file, clock, sleep
+        self.rehearse = rehearse
+        self.name = excel.workbook_name()
+        self.bounds = None
+        self.sig = None
+
+    # safety ------------------------------------------------------------------------------
+    def check(self, what):
+        if self.kill_file and os.path.exists(self.kill_file):
+            raise RunAborted(f"kill file {self.kill_file} present ({what})")
+        f = self.kdrec.run("front")
+        app = f.get("app")
+        if app != EXCEL_BUNDLE:
+            raise RunAborted(f"focus lost ({what}): frontmost app is {app or '?'} "
+                             f"({f.get('title') or 'no title'!r}), not Excel")
+        title = f.get("title") or ""
+        if title not in (self.name, _stem(self.name)):
+            raise RunAborted(f"unexpected window ({what}): Excel's front window is {title!r}, "
+                             f"not the temp workbook {self.name!r}")
+        b = f.get("bounds") or {}
+        if self.bounds is None:
+            self.bounds = b
+        elif any(abs(float(b.get(k, 1e9)) - float(self.bounds.get(k, -1e9))) > BOUNDS_TOL
+                 for k in ("x", "y", "w", "h")):
+            raise RunAborted(f"workbook window moved or resized ({what}): {b}, "
+                             f"started at {self.bounds}")
+        dlg = self.excel.dialog_present()
+        if dlg:
+            raise RunAborted(f"unexpected window ({what}): Excel shows {dlg!r}")
+        sig = tuple(float(v) for v in self.excel.grid_signature())
+        if self.sig is None:
+            self.sig = sig
+        elif len(sig) != len(self.sig) or any(abs(a - b) > SIG_TOL
+                                              for a, b in zip(sig, self.sig)):
+            raise RunAborted(f"grid origin changed ({what}): usable area {sig} vs calibrated "
+                             f"{self.sig} - an in-window bar (Protected View, update links, "
+                             f"sign-in) would shift every cell")
+
+    # actions -----------------------------------------------------------------------------
+    def _k(self, args):
+        return self.kdrec.run(*args)
+
+    def _move_click(self, rect, click=True):
+        x, y = centre(rect)
+        a = self._k(_kdrec_mod.args_for_move(x, y, MOVE_MS))
+        if not click:
+            return a, a
+        return a, self._k(_kdrec_mod.args_for_click())
+
+    def act(self, ev):
+        do = ev["do"]
+        if do == "tab":
+            first, last = self._move_click(self.excel.tab_rect(ev["sheet"]))
+            self.active = ev["sheet"]
+        elif do == "select":
+            ref = ev.get("cell") or ev["range"]
+            first, last = self._move_click(self.excel.cell_rect(_first_cell(ref)))
+            if ":" in ref:
+                # kdrec has no drag: click the first cell, then extend in Excel
+                self.excel.select(ref)
+            self.active = _sheet_of(ref) or self.active
+        elif do == "move":
+            first, last = self._move_click(self.excel.cell_rect(ev["cell"]), click=False)
+        elif do == "type":
+            first = last = self._k(_kdrec_mod.args_for_type(ev["text"]))
+            if ev.get("enter"):
+                last = self._k(_kdrec_mod.args_for_key("return"))
+        elif do == "key":
+            first = last = self._k(_kdrec_mod.args_for_key(ev["combo"]))
+        elif do == "scroll":
+            t0 = self.now()
+            self.excel.scroll_to(ev["to"])
+            first = last = {"start_host_time": t0, "end_host_time": self.now()}
+        else:
+            raise RunAborted(f"unknown action {do!r}")
+        return float(first["start_host_time"]), float(last["end_host_time"])
+
+
+def _clock_for(kdrec):
+    """Host clock (CACurrentMediaTime) via one kdrec `now` plus Python's monotonic offset."""
+    off = float(kdrec.now()) - time.monotonic()
+    return lambda: time.monotonic() + off
+
+
+def _mark_aborted(out_dir, reason):
+    with open(os.path.join(out_dir, "ABORTED"), "w", encoding="utf-8") as f:
+        f.write(reason + "\n")
+
+
+def run(events, *, excel, kdrec, out_dir, rehearse=False, kill_file="build/walkthrough/STOP",
+        expects=None, refs=(), end_t=None, clock=None, sleep=time.sleep):
+    """See the module docstring. Live returns {events, record, rects, events_path, ...};
+    rehearse returns {ref: value} for every key of `expects` ({beat_id: {ref: expected}})."""
+    os.makedirs(out_dir, exist_ok=True)
+    for stale in ("ABORTED", "events.jsonl", "rects.json", "record.json"):
+        p = os.path.join(out_dir, stale)
+        if os.path.exists(p):
+            os.remove(p)
+    r = _Run(excel, kdrec, out_dir, kill_file, None, sleep, rehearse)
+    rec = None
+    try:
+        try:
+            r.check("before start")
+            r.active = excel.active_sheet()
+            if rehearse:
+                return _rehearse(r, events, expects or {})
+            r.now = clock or _clock_for(kdrec)
+            rec = kdrec.Recording(_stem(r.name), CAPTURE_FPS,
+                                  os.path.join(out_dir, "capture.mov"))
+            start = rec.start()
+            return _live(r, rec, start, events, list(dict.fromkeys(refs)), end_t)
+        except RunAborted:
+            raise
+        except (Exception, KeyboardInterrupt) as e:   # kdrec/Excel failure or ^C: invalid
+            raise RunAborted(f"{type(e).__name__}: {e}") from e
+    except RunAborted as e:
+        _mark_aborted(out_dir, e.reason)
+        raise
+    finally:
+        if rec is not None and not getattr(r, "stopped", False):
+            try:
+                rec.stop()
+            except Exception:                  # already aborting or finishing; keep the reason
+                pass
+
+
+def _base_time(start):
+    """The host time of output frame 0 (as kdrec.frame_for_host_time defines it)."""
+    first = float(start["first_pts"])
+    arrived = float(start.get("started_host_time", first))
+    return first if abs(arrived - first) <= _kdrec_mod.HOST_CLOCK_TOLERANCE else arrived
+
+
+def _wait_until(r, host_t):
+    while True:
+        d = host_t - r.now()
+        if d <= 0:
+            return
+        r.sleep(d if d < 0.02 else min(d - 0.005, 0.5))
+
+
+def _measure_rects(r, pending, found, frame, scale):
+    for ref in list(pending):
+        sheet = _sheet_of(ref)
+        if sheet is not None and sheet != r.active:
+            continue
+        found[ref] = to_pixels(r.excel.cell_rect(ref), frame, scale)
+        pending.remove(ref)
+
+
+def _live(r, rec, start, events, refs, end_t):
+    out = r.out_dir
+    base = _base_time(start)
+    frame, scale = start["window_frame"], float(start["scale"])
+    pending, rects = list(refs), {}
+    path = os.path.join(out, "events.jsonl")
+    log = open(path, "a", encoding="utf-8")
+    try:
+        _measure_rects(r, pending, rects, frame, scale)
+        for i, ev in enumerate(events):
+            target = float(ev["t"])
+            _wait_until(r, base + target - CHECK_LEAD)
+            r.check(f"before event {i} ({ev.get('beat')} #{ev.get('index')} {ev['do']})")
+            _wait_until(r, base + target)
+            a0, a1 = r.act(ev)
+            log.write(json.dumps({"event_index": i, "beat": ev.get("beat"),
+                                  "index": ev.get("index"), "do": ev["do"],
+                                  "target_t": target, "actual_start": a0 - base,
+                                  "actual_end": a1 - base}) + "\n")
+            log.flush()
+            _measure_rects(r, pending, rects, frame, scale)
+        if end_t is not None:
+            _wait_until(r, base + float(end_t))
+    finally:
+        log.close()
+        with open(os.path.join(out, "rects.json"), "w", encoding="utf-8") as f:
+            json.dump({"window_frame": frame, "scale": scale,
+                       "width": start.get("width"), "height": start.get("height"),
+                       "rects": rects, "missing": pending}, f, indent=2)
+    stop = rec.stop()
+    r.stopped = True
+    with open(os.path.join(out, "record.json"), "w", encoding="utf-8") as f:
+        json.dump({"start": start, "stop": stop, "base_host_time": base}, f, indent=2)
+    return {"events": len(events), "events_path": path, "record": start, "stop": stop,
+            "rects": os.path.join(out, "rects.json"), "missing_rects": pending}
+
+
+def _rehearse(r, events, expects):
+    """`expects` is {beat_id: {ref: expected}} in SPEC order (beats without expects may map
+    to {}). A beat's values are read once every action of it has run: before the first action
+    of any later beat, or at the end."""
+    r.now = time.monotonic
+    values, order, done = {}, list(expects), set()
+
+    def read_through(k):
+        for b in order[:k]:
+            if b in done:
+                continue
+            done.add(b)
+            if expects[b]:
+                r.sleep(REHEARSE_SETTLE)
+            for ref in expects[b]:
+                values[ref] = r.excel.value(ref)
+
+    for i, ev in enumerate(events):
+        if ev["beat"] in order:
+            read_through(order.index(ev["beat"]))
+        r.check(f"rehearsal event {i} ({ev.get('beat')} #{ev.get('index')} {ev['do']})")
+        r.act(ev)
+        r.sleep(REHEARSE_SETTLE)
+    read_through(len(order))
+    return values

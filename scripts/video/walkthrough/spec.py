@@ -123,3 +123,35 @@ def narrate_spec(spec, out_path):
     with open(out_path, "w", encoding="utf-8") as f:
         yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
     return out_path
+
+
+def actions_in_order(spec):
+    """Rehearsal events (R2): every action in spec order, {beat, index, do, ...} - no `t`,
+    so no narration audio is needed."""
+    out = []
+    for beat in spec["beats"]:
+        for k, act in enumerate(beat.get("actions") or []):
+            ev = {key: v for key, v in act.items() if key != "on"}
+            ev.update(beat=beat["id"], index=k)
+            out.append(ev)
+    return out
+
+
+def refs_in(spec):
+    """Every cell/range ref the spec uses (camera focus, then action targets), unique, in
+    order of first use. `focus: window` is not a ref."""
+    refs = []
+    for beat in spec["beats"]:
+        focus = (beat.get("camera") or {}).get("focus")
+        if focus and focus != "window":
+            refs.append(focus)
+        for act in beat.get("actions") or []:
+            for key in ("cell", "range", "to"):
+                if act.get(key):
+                    refs.append(act[key])
+    return list(dict.fromkeys(refs))
+
+
+def expects(spec):
+    """{beat_id: {ref: expected}} for the beats that carry `expect:`, in spec order."""
+    return {b["id"]: dict(b["expect"]) for b in spec["beats"] if b.get("expect")}

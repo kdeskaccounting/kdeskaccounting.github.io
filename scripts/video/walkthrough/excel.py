@@ -252,6 +252,34 @@ def script_select(ref, name, home=False):
     return _tell(*lines)
 
 
+def _col_number(letters):
+    n = 0
+    for ch in letters:
+        n = n * 26 + (ord(ch) - 64)
+    return n
+
+
+def script_scroll_to(ref, name):
+    """Scroll the active window so the ref's top-left cell is the scroll cell (top-left of
+    the scrolling pane). The ref's sheet must already be active."""
+    sheet, cells = parse_ref(ref)
+    m = re.match(r"^\$?([A-Z]{1,3})\$?(\d+)", cells)
+    lines = []
+    if sheet is not None:
+        lines.append(f"if name of active sheet is not {as_string(sheet)} then "
+                     f"error {as_string(f'sheet {sheet} is not the active sheet')}")
+    lines += [f"set scroll row of active window to {int(m.group(2))}",
+              f"set scroll column of active window to {_col_number(m.group(1))}"]
+    return _tell(*lines)
+
+
+def script_grid_signature(name):
+    """The active window's usable (grid) area in points. An in-window message bar
+    (Protected View, update links, sign-in) takes height from it, shifting the grid."""
+    return _tell(f"activate object {_wb(name)}",
+                 "return {usable width of active window, usable height of active window}")
+
+
 def script_pin(name, x, y, width, height, zoom):
     x, y, width, height, zoom = (int(v) for v in (x, y, width, height, zoom))
     return _tell(
@@ -474,6 +502,43 @@ def find_selection_edges(img, expect_w_px, expect_h_px, tol=0.25, max_thick=20, 
     return best[1]
 
 
+TAB_BAND_PT = 80        # the sheet-tab strip lies in the window's bottom 80 pt (plus status bar)
+TAB_GAP_PX = 6          # green columns closer than this belong to one tab
+
+
+def find_active_tab(img, scale, band_pt=TAB_BAND_PT):
+    """Pixel box (x0, y0, x1, y1), ends exclusive, of the ACTIVE sheet tab: the widest
+    cluster of Excel-green columns (its name and underline) in the frame's bottom band.
+    None if the band holds no green (tab scrolled out of the strip, or a different style)."""
+    import numpy as np
+    arr = _rgb_array(img)
+    top = max(0, arr.shape[0] - int(round(band_pt * float(scale))))
+    mask = selection_green_mask(arr[top:])
+    cols = np.flatnonzero(mask.any(axis=0))
+    if cols.size == 0:
+        return None
+    clusters, start, prev = [], cols[0], cols[0]
+    for c in cols[1:]:
+        if c - prev > TAB_GAP_PX:
+            clusters.append((start, prev + 1))
+            start = c
+        prev = c
+    clusters.append((start, prev + 1))
+    x0, x1 = max(clusters, key=lambda c: c[1] - c[0])
+    rows = np.flatnonzero(mask[:, x0:x1].any(axis=1))
+    return (int(x0), int(top + rows[0]), int(x1), int(top + rows[-1] + 1))
+
+
+def tab_points(img, frame, scale):
+    """The active tab as (x, y, w, h) global screen points, or None."""
+    box = find_active_tab(img, scale)
+    if box is None:
+        return None
+    x0, y0, x1, y1 = box
+    x, y = px_to_points(x0, y0, frame, scale)
+    return (x, y, (x1 - x0) / scale, (y1 - y0) / scale)
+
+
 # ---- appearance / dialogs ------------------------------------------------------------------
 
 def _read_interface_style():
@@ -596,6 +661,28 @@ def front():
     return kdrec.run("front")
 
 
+def workbook_name():
+    return _name()
+
+
+def grid_signature():
+    return tuple(parse_numbers(osascript(script_grid_signature(_name()))))
+
+
+def scroll_to(ref):
+    osascript(script_scroll_to(ref, _name()))
+
+
+def tab_rect(sheet):
+    """(x, y, w, h) of the sheet's tab in global screen points (R5), measured from the
+    active-tab highlight in that sheet's calibration frame."""
+    tabs = _state.get("tabs") or {}
+    if sheet not in tabs:
+        raise ExcelError(f"no calibrated tab for sheet {sheet!r} (calibrated: "
+                         f"{sorted(tabs)}); pin() measures every visible sheet's tab")
+    return tabs[sheet]
+
+
 def dialog_present():
     return dialog_from_front(front(), _name())
 
@@ -683,6 +770,9 @@ def calibrate(cells=CALIBRATION_CELLS):
             continue
         _state.setdefault("cal", {})[sheet] = cal
         _state["window_frame"] = meta["window_frame"]
+        tab = tab_points(png, meta["window_frame"], scale)
+        if tab is not None:
+            _state.setdefault("tabs", {})[sheet] = tab
         select("A1", home=True)
         return cal
     raise CalibrationError(f"could not calibrate sheet {sheet!r}: " + "; ".join(reasons))
@@ -697,6 +787,7 @@ def pin(width, height, zoom, x=36, y=60):
     _state["zoom"] = int(zoom)
     _state["window"] = (float(width), float(height))
     _state["cal"] = {}
+    _state["tabs"] = {}
     time.sleep(0.5)
     b = front().get("bounds") or {}
     want = {"x": x, "y": y, "w": width, "h": height}
