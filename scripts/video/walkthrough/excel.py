@@ -1001,10 +1001,30 @@ def cell_rect(ref):
     return rect_from_geometry(geometry(ref), cals[sheet])
 
 
+def set_live_capture(meta):
+    """While a take is recording, grab_frame must not start a second kdrec: when that second
+    kdrec exits, replayd stops EVERY session of the (bundle-less) kdrec client, the take
+    included ("application connection being interrupted"). Pass the take's start meta to
+    switch grab_frame to /usr/sbin/screencapture of the window's region; None switches back."""
+    _state["live_meta"] = meta
+
+
 def grab_frame(out_dir=None, seconds=0.4):
     """One captured frame of the workbook window -> (png path, record meta incl.
     window_frame and scale)."""
     out_dir = out_dir or _state.get("dir") or tempfile.mkdtemp(prefix=TEMP_PREFIX)
+    live = _state.get("live_meta")
+    if live:
+        png = os.path.join(out_dir, "live.png")
+        if os.path.exists(png):
+            os.remove(png)
+        f = live["window_frame"]
+        r = subprocess.run(["screencapture", "-x", "-R",
+                            f"{f['x']},{f['y']},{f['w']},{f['h']}", png],
+                           capture_output=True, text=True)
+        if r.returncode != 0 or not os.path.exists(png):
+            raise ExcelError(f"screencapture failed during the take: {r.stderr.strip()}")
+        return png, live
     mov = os.path.join(out_dir, "calib.mov")
     png = os.path.join(out_dir, "calib.png")
     rec = kdrec.Recording(os.path.splitext(_name())[0], 60, mov)

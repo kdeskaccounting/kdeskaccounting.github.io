@@ -1,3 +1,4 @@
+import subprocess
 """excel: guards, AppleScript builders, geometry and border detection are pure; anything that
 drives Excel is live-only (KDESK_LIVE_MAC=1, after Stephen grants Automation/Accessibility).
 """
@@ -919,3 +920,26 @@ def test_remeasure_after_strip_scrolled_maps_tabs_ending_at_active(monkeypatch):
     assert "Instructions" not in tabs                     # scrolled out of view
     assert round(tabs["Dashboard"][0]) == 105 and round(tabs["Setup"][0]) == 209
     assert round(tabs["Forecast Summary"][2]) > 140       # now shown in full
+
+
+def test_grab_frame_during_take_uses_screencapture_not_kdrec(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        open(cmd[-1], "wb").close()
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    def no_kdrec(*a, **k):
+        raise AssertionError("a second kdrec during a take kills the take")
+
+    monkeypatch.setattr(excel.subprocess, "run", fake_run)
+    monkeypatch.setattr(excel.kdrec, "Recording", no_kdrec)
+    meta = {"window_frame": {"x": 36, "y": 33, "w": 1440, "h": 860}, "scale": 2}
+    excel.set_live_capture(meta)
+    try:
+        png, got = excel.grab_frame(str(tmp_path))
+    finally:
+        excel.set_live_capture(None)
+    assert got is meta and png.endswith("live.png")
+    assert calls == [["screencapture", "-x", "-R", "36,33,1440,860", png]]

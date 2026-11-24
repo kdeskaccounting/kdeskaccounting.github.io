@@ -295,6 +295,7 @@ def run(events, *, excel, kdrec, out_dir, rehearse=False, kill_file="build/walkt
             rec = kdrec.Recording(_stem(r.name), CAPTURE_FPS,
                                   os.path.join(out_dir, "capture.mov"), bundle=EXCEL_BUNDLE)
             start = rec.start()
+            getattr(excel, "set_live_capture", lambda m: None)(start)
             return _live(r, rec, start, events, refs, end_t, first_rects)
         except RunAborted:
             raise
@@ -304,6 +305,7 @@ def run(events, *, excel, kdrec, out_dir, rehearse=False, kill_file="build/walkt
         _mark_aborted(out_dir, e.reason)
         raise
     finally:
+        getattr(excel, "set_live_capture", lambda m: None)(None)
         if rec is not None and not getattr(r, "stopped", False):
             try:
                 rec.stop()
