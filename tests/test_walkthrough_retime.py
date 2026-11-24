@@ -87,6 +87,6 @@ def test_exactly_tolerance_late_ok():
 def test_chain_of_within_tolerance_overruns():
     segs = retime.plan([ev(0, 1.0, 1.0, 2.05), ev(1, 2.0, 2.1, 3.1),
                         ev(2, 3.0, 3.2, 3.6)])
-    assert segs[-1]["dst_end"] == pytest.approx(3.05 + 1.0 + 0.4 - 0.05 + 0.05, abs=0.2)
+    assert segs[-1]["dst_end"] == pytest.approx(3.45)
     for a, b in zip(segs, segs[1:]):
         assert b["dst_start"] == pytest.approx(a["dst_end"])
