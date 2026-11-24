@@ -830,6 +830,19 @@ def test_tab_rect_needs_calibrated_tab(monkeypatch):
         excel.tab_rect("Schedule")
 
 
+def test_per_action_scripts_never_activate_anything():
+    # Root cause of live attempt 5: grid_signature (run in every pre-action check) did
+    # `activate object workbook`, which flipped Excel back to pin()'s starting sheet after
+    # the recorder's tab click, so the next cell_rect hit "Setup is not the active sheet".
+    # Every script the recorder issues between actions must be read-only.
+    from walkthrough import excel
+    scripts = [excel.script_grid_signature(WB), excel.script_scroll_state(WB),
+               excel.script_active_sheet_name(WB), excel.script_geometry("Setup!C11", WB),
+               excel.script_value("Setup!C11", WB), excel.script_scroll_to("Setup!A40", WB)]
+    for sc in scripts:
+        assert "activate" not in sc, sc
+
+
 def test_script_grid_signature_reads_usable_area():
     from walkthrough import excel
     s = excel.script_grid_signature(WB)

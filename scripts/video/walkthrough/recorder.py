@@ -127,6 +127,12 @@ def strip_capture_indicator(front, name):
     return out, True
 
 
+def _debug(excel, msg):
+    fn = getattr(excel, "debug", None)
+    if callable(fn):
+        fn(msg)
+
+
 # ---- the run --------------------------------------------------------------------------------
 
 class _Run:
@@ -145,7 +151,10 @@ class _Run:
 
     def check(self, what):
         self.check_kill(what)
-        f, indicator = strip_capture_indicator(self.kdrec.run("front"), self.name)
+        raw = self.kdrec.run("front")
+        _debug(self.excel, f"front ({what}): title={raw.get('title')!r} windows="
+               f"{[(w.get('title'), w.get('layer')) for w in raw.get('windows') or []]}")
+        f, indicator = strip_capture_indicator(raw, self.name)
         if not f.get("titles_visible", True):
             raise RunAborted(f"window titles are hidden ({what}): grant Screen Recording to "
                              "the terminal that runs kdrec (Stephen clicks Allow)")
@@ -206,6 +215,7 @@ class _Run:
 
     def act(self, ev):
         do = ev["do"]
+        _debug(self.excel, f"act {ev}")
         if do == "tab":
             first, _ = self._move_click(self.excel.tab_rect(ev["sheet"]))
             last = {"end_host_time": self._await_sheet(ev["sheet"])}

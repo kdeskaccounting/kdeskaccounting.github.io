@@ -285,9 +285,13 @@ def script_scroll_state(name):
 
 def script_grid_signature(name):
     """The active window's usable (grid) area in points. An in-window message bar
-    (Protected View, update links, sign-in) takes height from it, shifting the grid."""
-    return _tell(f"activate object {_wb(name)}",
-                 "return {usable width of active window, usable height of active window}")
+    (Protected View, update links, sign-in) takes height from it, shifting the grid.
+
+    READ-ONLY: it runs before every recorded action, so it must never `activate object` the
+    workbook. Re-activating the workbook re-asserts the sheet AppleScript last activated
+    (pin()'s starting sheet) and undoes a tab the recorder has just clicked (live proof,
+    attempt 5). The recorder's front check already proves the workbook is the front window."""
+    return _tell("return {usable width of active window, usable height of active window}")
 
 
 def script_pin(name, x, y, width, height, zoom):
@@ -641,9 +645,41 @@ def dialog_from_front(front, workbook_name):
 
 # ---- live ----------------------------------------------------------------------------------
 
+DEBUG_ENV = "KDESK_WT_DEBUG"
+
+
+def debug_on():
+    return os.environ.get(DEBUG_ENV) == "1"
+
+
+def debug(msg):
+    """Opt-in step log (KDESK_WT_DEBUG=1): stderr, monotonic-stamped. Off by default."""
+    if debug_on():
+        import sys
+        print(f"[wt {time.monotonic():.3f}] {msg}", file=sys.stderr, flush=True)
+
+
+def _osascript_raw(script):
+    return subprocess.run(["osascript", "-s", "s", "-"], input=script, capture_output=True,
+                          text=True, timeout=60)
+
+
+def _debug_state():
+    """Active sheet at workbook AND app level, plus the active workbook (debug only)."""
+    name = _state.get("name")
+    wb = f"name of active sheet of {_wb(name)}" if name else '"-"'
+    r = _osascript_raw(_tell(f"return {{{wb}, name of active sheet, name of active workbook}}"))
+    return (r.stdout or r.stderr).strip()
+
+
 def osascript(script):
-    r = subprocess.run(["osascript", "-s", "s", "-"], input=script, capture_output=True,
-                       text=True, timeout=60)
+    t0 = time.monotonic()
+    r = _osascript_raw(script)
+    if debug_on():
+        body = " | ".join(l.strip() for l in script.splitlines()[1:-1])
+        out = (r.stdout.strip() if r.returncode == 0 else f"ERROR {r.stderr.strip()}")
+        debug(f"osascript {time.monotonic() - t0:.3f}s: {body[:200]} -> {out[:160]} "
+              f"|| state {_debug_state()}")
     if r.returncode != 0:
         raise ExcelError(f"osascript failed (rc {r.returncode}): {r.stderr.strip()}")
     return r.stdout.strip()
