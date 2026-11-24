@@ -57,7 +57,8 @@ this public repo.
   being talked about, and typing appears character by character at a human pace.
 - **Stephen's photo.** A circular bubble bottom-left, Loom-style. It has a thin white ring and a
   shadow, at roughly 9% of frame height. The source is his LinkedIn profile picture
-  (`~/Downloads/Linkedin Profile Picture.jpeg`). It is a still, not a webcam.
+  (`~/Downloads/Linkedin Profile Picture.jpeg`; copy it once to `~/kdesk-analytics/private/` and
+  read it from there, outside the repo). It is a still, not a webcam.
 - **Captions.** One short key-point caption per beat, such as "One rate drives every lease". It
   sits bottom-centre on a dark plate in the site's type: IBM Plex Sans, with the site's tokens.
   Each caption appears on the word it summarises. These are not word-by-word karaoke captions.
@@ -133,11 +134,64 @@ this public repo.
   The run keeps the Mac awake with `caffeinate` for its own duration only. No system settings
   are changed, and auto-lock and sleep return to normal when it exits.
 
+## Required by review (Fable, 2026-11-23)
+
+1. **Proof gate first.** Before any script work or paid synthesis, produce a silent 15-second
+   clip of scripted real Excel, with the ribbon and status bar as they will really appear,
+   composited onto the backdrop with one camera move in and out. Stephen signs it off. The
+   still above is a simplified mock-up of Excel, and the proof clip settles the real look.
+2. **One global timeline, and a defined sync.**
+   - Build a single timeline for the whole video from the per-scene WAV durations and
+     `words.json`. Those files are per scene and include each scene's lead-in.
+   - An action *starts* on its trigger word's start time.
+   - Tolerance is ±3 frames at the output rate.
+   - Excel's latency varies, so the recorder logs the actual time of every event. The edit then
+     re-times each section of the recording to land on its word. Live waits are not trusted.
+3. **Capture.**
+   - Capture at 60 fps and deliver 1920×1080 at 30 fps.
+   - Use window-level capture through ScreenCaptureKit, not ffmpeg avfoundation, which records
+     the whole display.
+   - Window capture drops pop-ups such as dropdown lists. The action timeline must not depend on
+     one, or the builder must capture that moment differently and say how.
+   - Pin Excel's zoom level, window size and light appearance in every run.
+4. **Freeze numbers before synthesis.**
+   - A silent rehearsal in real Excel performs every typed input and reads back the results.
+   - The script Stephen approves quotes those read-back values.
+   - Nothing is synthesised until the numbers are frozen.
+5. **Pronunciation test.**
+   - Before the full narration, synthesise one short paid line containing "ASC 842",
+     "340-40", "IBR" and a dollar amount, for Stephen's ear.
+   - Compare the account's remaining quota with the `--dry-run` total first, where the API
+     allows it.
+6. **Voice id never in git.**
+   - Resolve the voice's id from its name at runtime.
+   - Pass it to `narrate.py` (for example `--voice`, or an untracked override file).
+   - Never write it into tracked YAML.
+7. **Exact source file per product.**
+   - Pin each video to an exact source file. Not everything is in `~/kdeskaccountingtemplates/`:
+     fixed assets and month-end close live in the main checkout's untracked `dist/templates/`.
+   - The ASC 340-40 kit's current spec points at the ASC 606 v9 workbook. Find the right file.
+   - Verify each file against the copy Gumroad serves before recording.
+8. **Input safety and full-frame privacy.**
+   - Before every click or keystroke, confirm Excel is frontmost and the target window is the
+     expected workbook. Abort on any focus loss.
+   - Provide a kill switch (a hotkey, or a file whose presence stops the run).
+   - Apply the account mask in window coordinates, before the camera transform.
+   - Scan every frame for unmasked UI, not only the frames at action times.
+
+**Not adopted, for Stephen to raise if he wants them.** Fable also suggested:
+- a spoken hook before the title card;
+- a cut of 90 seconds or less for LinkedIn.
+
+Both change the scope Stephen said was right, so they're left out. The music bed must be
+sourced and its `bed.lufs` measured, because the repo has none yet.
+
 ## Constraints
 
 - **Copy rules.** Never call Stephen a CPA, imply CPA services, or say "audit-ready". Make no
-  promise about audit outcomes. Educational tone, no tax advice. Spoken and on-screen prices must
-  match the live Gumroad price on render day.
+  promise about audit outcomes. Educational tone, no tax advice. Prices are never spoken. They appear only on the end card,
+  checked against the live Gumroad price on render day, so a price change means re-rendering a
+  card and not re-narrating.
 - **Screen hygiene.** Nothing personal or unrelated may appear in any frame. That covers the
   desktop, the menu bar, notifications, other windows, recent-file lists and account names.
   - Turn on Do Not Disturb.
