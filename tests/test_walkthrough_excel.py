@@ -555,6 +555,34 @@ def test_fits_for_calibration():
     assert not excel.fits_for_calibration(G(1200, 80), 125, 1440, 900)          # off right
 
 
+WANT = {"x": 36, "y": 33, "w": 1440, "h": 860}
+
+
+def test_accept_bounds_takes_excels_top_and_height():
+    # what Excel really did on the 1512x982 pt display (live, 2026-11-23)
+    b = excel.accept_bounds({"x": 36, "y": 33, "w": 1440, "h": 888}, WANT)
+    assert b == {"x": 36.0, "y": 33.0, "w": 1440.0, "h": 888.0}
+    assert excel.accept_bounds({"x": 37, "y": 60, "w": 1441.5, "h": 800}, WANT)["y"] == 60.0
+
+
+@pytest.mark.parametrize("actual, what", [
+    ({"x": 40, "y": 33, "w": 1440, "h": 888}, "x differs"),
+    ({"x": 36, "y": 33, "w": 1400, "h": 888}, "w differs"),
+    ({"x": 36, "y": 33, "w": 1440, "h": 799}, "height under 800"),
+    ({}, "unreadable"),
+])
+def test_accept_bounds_refuses(actual, what):
+    with pytest.raises(excel.ExcelError, match=what) as e:
+        excel.accept_bounds(actual, WANT)
+    assert "window bounds are" in str(e.value)
+
+
+def test_pin_defaults_follow_r17():
+    import inspect
+    d = {k: v.default for k, v in inspect.signature(excel.pin).parameters.items()}
+    assert (d["width"], d["height"], d["zoom"], d["x"], d["y"]) == (1440, 860, 125, 36, 33)
+
+
 def test_ribbon_expanded_heuristic():
     assert excel.ribbon_expanded(grid_top_from_window_top=260.0)
     assert not excel.ribbon_expanded(grid_top_from_window_top=150.0)
@@ -640,7 +668,7 @@ def live_book():
     src, md5 = _live_source()
     path = excel.open_copy(src, md5)
     try:
-        excel.pin(1440, 900, 125)               # calibrates every visible sheet
+        excel.pin(1440, 860, 125)               # calibrates every visible sheet (R17)
         yield path
     finally:
         excel.close_no_save()

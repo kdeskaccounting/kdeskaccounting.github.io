@@ -148,7 +148,7 @@ def _open_and_pin(spec):
     from walkthrough import excel
     excel.open_copy(spec["source"], spec["source_md5"])
     w = spec.get("window") or {}
-    excel.pin(w.get("width", 1440), w.get("height", 900), w.get("zoom", 125))
+    excel.pin(w.get("width", 1440), w.get("height", 860), w.get("zoom", 125))
     return excel
 
 
@@ -352,7 +352,7 @@ PROOF_SPEC = {
     "source": os.path.expanduser("~/kdeskaccountingtemplates/templates/asc842/"
                                  "ASC_842_Lease_Accounting_Workbook_v2.1.xlsx"),
     "source_md5": "1853a0181700af2338a61b3e67bae06f",
-    "window": {"width": 1440, "height": 900, "zoom": 125},
+    "window": {"width": 1440, "height": 860, "zoom": 125},   # R17: Excel picks top/height
     "end_card": {"price_from_gumroad": "phxigq", "url": "kdeskaccounting.com/templates/asc842"},
 }
 PROOF_END_T = 15.0

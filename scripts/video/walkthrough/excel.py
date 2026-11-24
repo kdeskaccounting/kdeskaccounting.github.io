@@ -827,21 +827,43 @@ def calibrate(cells=CALIBRATION_CELLS):
     raise CalibrationError(f"could not calibrate sheet {sheet!r}: " + "; ".join(reasons))
 
 
-def pin(width, height, zoom, x=36, y=60):
+MIN_WINDOW_H = 800.0      # pt; Excel picks its own top/height (R17), but not below this
+BOUNDS_TOL_PT = 2.0
+
+
+def accept_bounds(actual, want):
+    """Ruling R17: Excel ignores the requested top and clamps the height (on the 1512x982 pt
+    display {36,60,1440,900} comes back as y 33, h 888). x and w must match within
+    BOUNDS_TOL_PT; y and h are taken as Excel reports them, provided h >= MIN_WINDOW_H.
+    Returns the actual bounds as floats {x, y, w, h}."""
+    try:
+        b = {k: float(actual[k]) for k in ("x", "y", "w", "h")}
+    except (KeyError, TypeError, ValueError):
+        raise ExcelError(f"window bounds are {actual}: unreadable, wanted {want}")
+    for k in ("x", "w"):
+        if abs(b[k] - float(want[k])) > BOUNDS_TOL_PT:
+            raise ExcelError(f"window bounds are {actual}, wanted {want}: {k} differs")
+    if b["h"] < MIN_WINDOW_H:
+        raise ExcelError(f"window bounds are {actual}, wanted {want}: height under "
+                         f"{MIN_WINDOW_H:.0f} pt")
+    return b
+
+
+def pin(width=1440, height=860, zoom=125, x=36, y=33):
     """Window bounds + zoom on every visible sheet + formula bar on; refuse Dark appearance;
     collapse the ribbon (cmd+opt+r via kdrec) if it is expanded. Calibrates every visible
-    sheet, then returns to the sheet that was active."""
+    sheet, then returns to the sheet that was active. Excel may move the top and clamp the
+    height (accept_bounds); the ACTUAL bounds are kept in _state["bounds"] and used."""
     check_light_appearance()
     osascript(script_pin(_name(), x, y, width, height, zoom))
     _state["zoom"] = int(zoom)
-    _state["window"] = (float(width), float(height))
     _state["cal"] = {}
     _state["tabs"] = {}
     time.sleep(0.5)
-    b = front().get("bounds") or {}
-    want = {"x": x, "y": y, "w": width, "h": height}
-    if any(abs(float(b.get(k, -1e9)) - v) > 2 for k, v in want.items()):
-        raise ExcelError(f"window bounds are {b}, wanted {want}")
+    b = accept_bounds(front().get("bounds") or {}, {"x": x, "y": y, "w": width, "h": height})
+    _state["bounds"] = b
+    _state["window"] = (b["w"], b["h"])
+    y = b["y"]
     first = active_sheet()
     cal = calibrate()
     if ribbon_expanded(cal.origin_y - y):
