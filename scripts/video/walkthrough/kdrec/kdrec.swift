@@ -6,11 +6,12 @@
 // `kdrec now` can be placed on a captured frame (see `record` below).
 //
 //   kdrec now                                  {"host_time"}
+//   kdrec selftest                             checks the record frame-slot arithmetic
 //   kdrec perms                                {"screen_recording", "accessibility"}  (no prompt)
-//   kdrec front                                {"app", "pid", "title", "windows", "bounds", ...}
+//   kdrec front                                {"app", "pid", "title", "bounds", "windows": [{"title", "layer", "bounds"}], ...}
 //   kdrec record --title-contains T --fps 60 --out F.mov [--codec hevc|prores]
 //       first frame: {"started_host_time", "first_pts", "fps", "width", "height", "scale", ...}
-//       on SIGINT:   {"stopped_host_time", "frames", "captured", "duplicated", "dropped", ...}
+//       on SIGINT:   {"stopped_host_time", "frames", "captured", "duplicated", "dropped", "shifted"}
 //   kdrec move --x X --y Y --ms D              cubic in-out glide, 120 Hz mouseMoved
 //   kdrec click [--count N]                    left click at the current pointer position
 //   kdrec type --text S --cps 9 [--seed N]     ±25 % jitter from a fixed seed
@@ -110,23 +111,31 @@ func cmdFront() {
     let pid = app.processIdentifier
     let info = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                            kCGNullWindowID) as? [[String: Any]]) ?? []
-    // The list is front-to-back, so the first layer-0 window of the app is its front window.
-    var titles: [String] = []
+    // The list is front-to-back. `windows` is EVERY on-screen window of the app at any layer,
+    // so a floating/modal dialog (alert, sheet, sign-in, AutoRecover, update links) shows up;
+    // `title`/`bounds` are the app's frontmost layer-0 (document) window.
+    var windows: [[String: Any]] = []
+    var title: String? = nil
     var bounds: [String: Double]? = nil
     for w in info {
-        guard (w[kCGWindowOwnerPID as String] as? Int32) == pid,
-              (w[kCGWindowLayer as String] as? Int) == 0 else { continue }
-        let title = (w[kCGWindowName as String] as? String) ?? ""
-        if bounds == nil, let b = w[kCGWindowBounds as String] as? [String: Double] {
-            bounds = ["x": b["X"] ?? 0, "y": b["Y"] ?? 0, "w": b["Width"] ?? 0, "h": b["Height"] ?? 0]
+        guard (w[kCGWindowOwnerPID as String] as? Int32) == pid else { continue }
+        let layer = (w[kCGWindowLayer as String] as? Int) ?? 0
+        let name = (w[kCGWindowName as String] as? String) ?? ""
+        var rect: [String: Double] = [:]
+        if let b = w[kCGWindowBounds as String] as? [String: Double] {
+            rect = ["x": b["X"] ?? 0, "y": b["Y"] ?? 0, "w": b["Width"] ?? 0, "h": b["Height"] ?? 0]
         }
-        titles.append(title)
+        windows.append(["title": name, "layer": layer, "bounds": rect])
+        if layer == 0 && title == nil {
+            title = name
+            bounds = rect
+        }
     }
     var out: [String: Any] = [
         "app": app.bundleIdentifier ?? "",
         "pid": Int(pid),
-        "title": titles.first ?? "",
-        "windows": titles,
+        "title": title ?? "",
+        "windows": windows,
         // Without Screen Recording, macOS blanks other apps' window titles; say so.
         "titles_visible": CGPreflightScreenCaptureAccess(),
         "host_time": CACurrentMediaTime(),
@@ -175,8 +184,9 @@ func cmdMove(_ a: Args) {
 }
 
 func cmdClick(_ a: Args) {
-    let count = Int(a.double("count", default: 1))
-    guard (1...3).contains(count) else { fail("--count must be 1..3") }
+    let countD = a.double("count", default: 1)
+    guard [1.0, 2.0, 3.0].contains(countD) else { fail("--count must be 1, 2 or 3") }
+    let count = Int(countD)
     requireAccessibility()
     let p = currentPointer()
     let t0 = CACurrentMediaTime()
@@ -263,7 +273,10 @@ struct SplitMix64 {
 func cmdType(_ a: Args) {
     let text = a.string("text")
     let cps = a.double("cps", default: 9)
-    let seed = UInt64(a.double("seed", default: 842))
+    let seedText = a.values["seed"] ?? "842"
+    guard let seed = UInt64(seedText), seed <= UInt64(Int.max) else {
+        fail("--seed must be a whole number 0..\(Int.max), got \(seedText)")
+    }
     guard !text.isEmpty else { fail("--text is empty") }
     guard cps > 0 else { fail("--cps must be > 0") }
     requireAccessibility()
@@ -294,10 +307,83 @@ func cmdType(_ a: Args) {
 
 // MARK: - record
 
-/// Writes a constant-frame-rate movie. Output frame n is the screen as of host time
-/// first_pts + n/fps: each captured sample is snapped to its nearest frame slot, and any slot
-/// ScreenCaptureKit left empty (it sends nothing new while the window is unchanged) repeats
-/// the previous frame. So a host time T maps to frame round((T - first_pts) * fps).
+/// Frame-slot arithmetic for `record`, kept pure so `kdrec selftest` can check it.
+///
+/// Output frame n shows the window as of PTS first_pts + n/fps. A captured sample goes in
+/// slot round((pts - first_pts) * fps), or the next free slot if that one is taken (a late
+/// sample is shifted, never thrown away). Slots ScreenCaptureKit leaves empty (it sends
+/// nothing while the window is unchanged) are filled with repeats of the newest picture:
+/// mostly by a frame-rate timer that only fills slots LAG behind "now" (so it never takes
+/// a slot a real sample is about to claim), plus at most MAX_FRAME_FILL repeats of the
+/// PREVIOUS picture just before a real sample. There are never long bursts, so the writer
+/// is not driven un-ready right before a real frame. A slot that cannot be filled is
+/// harmless: the timestamps are on the slot grid, so the previous frame simply holds.
+struct SlotPlan {
+    static let lag: Int64 = 3
+    static let maxFrameFill: Int64 = 2
+    static let maxTickFill: Int64 = 4
+
+    let fps: Double
+    let firstPTS: Double
+    /// host time minus PTS: 0 when PTS is on the host clock (|arrival latency| <= 0.5 s),
+    /// else the observed offset, mirroring kdrec.py's frame_for_host_time.
+    let hostOffset: Double
+
+    init(fps: Double, firstPTS: Double, firstArrivalHost: Double) {
+        self.fps = fps
+        self.firstPTS = firstPTS
+        let d = firstArrivalHost - firstPTS
+        hostOffset = abs(d) <= 0.5 ? 0 : d
+    }
+
+    func slot(pts: Double) -> Int64 { Int64(((pts - firstPTS) * fps).rounded()) }
+    func slot(host: Double) -> Int64 { slot(pts: host - hostOffset) }
+
+    /// A real sample in `slot` after `lastSlot`: the repeat slots to append first (with the
+    /// previous picture) and the slot the real sample takes.
+    static func onFrame(lastSlot: Int64, slot: Int64) -> (repeats: [Int64], real: Int64) {
+        let real = max(slot, lastSlot + 1)
+        let first = max(lastSlot + 1, real - maxFrameFill)
+        return (first < real ? Array(first..<real) : [], real)
+    }
+
+    /// Timer tick at `nowSlot`: repeat slots to append (with the newest picture).
+    static func onTick(lastSlot: Int64, nowSlot: Int64) -> [Int64] {
+        let last = min(nowSlot - lag, lastSlot + maxTickFill)
+        return last > lastSlot ? Array((lastSlot + 1)...last) : []
+    }
+}
+
+func cmdSelftest() {
+    var checks = 0
+    func check(_ ok: Bool, _ what: String) {
+        checks += 1
+        if !ok { fail("selftest failed: \(what)") }
+    }
+    let p = SlotPlan(fps: 60, firstPTS: 1000.0, firstArrivalHost: 1000.017)
+    check(p.hostOffset == 0, "host-clock PTS gives zero offset")
+    check(p.slot(pts: 1000.5) == 30, "slot(pts)")
+    check(p.slot(host: 1001.0) == 60, "slot(host)")
+    let q = SlotPlan(fps: 60, firstPTS: 55.5, firstArrivalHost: 1000.0)
+    check(q.slot(host: 1000.5) == 30, "non-host PTS falls back to arrival time")
+    var r = SlotPlan.onFrame(lastSlot: -1, slot: 0)
+    check(r.repeats == [] && r.real == 0, "first frame")
+    r = SlotPlan.onFrame(lastSlot: 5, slot: 6)
+    check(r.repeats == [] && r.real == 6, "next slot, no repeats")
+    r = SlotPlan.onFrame(lastSlot: 5, slot: 9)
+    check(r.repeats == [7, 8] && r.real == 9, "gap: at most two repeats, real frame last")
+    r = SlotPlan.onFrame(lastSlot: 5, slot: 40)
+    check(r.repeats == [38, 39] && r.real == 40, "big gap stays bounded")
+    r = SlotPlan.onFrame(lastSlot: 5, slot: 5)
+    check(r.repeats == [] && r.real == 6, "late sample shifted, not dropped")
+    r = SlotPlan.onFrame(lastSlot: 9, slot: 4)
+    check(r.repeats == [] && r.real == 10, "very late sample still kept")
+    check(SlotPlan.onTick(lastSlot: 5, nowSlot: 10) == [6, 7], "tick fills up to now - lag")
+    check(SlotPlan.onTick(lastSlot: 5, nowSlot: 8) == [], "tick never takes a slot within lag")
+    check(SlotPlan.onTick(lastSlot: 5, nowSlot: 100) == [6, 7, 8, 9], "tick burst is capped")
+    emit(["ok": true, "checks": checks])
+}
+
 final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     let fps: Int32
     let writer: AVAssetWriter
@@ -307,10 +393,11 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     var stream: SCStream?
     var meta: [String: Any] = [:]
 
-    var firstPTS: Double = -1
+    var plan: SlotPlan?
     var lastSlot: Int64 = -1
-    var lastBuffer: CVPixelBuffer?
-    var captured = 0, duplicated = 0, dropped = 0, skipped = 0
+    var lastBuffer: CVPixelBuffer?     // the NEWEST complete picture, appended or not
+    var timer: DispatchSourceTimer?
+    var captured = 0, duplicated = 0, dropped = 0, shifted = 0
     var stopping = false
 
     init(out: URL, width: Int, height: Int, fps: Int32, codec: AVVideoCodecType) throws {
@@ -353,23 +440,27 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func append(_ buf: CVPixelBuffer, slot: Int64) -> Bool {
-        guard input.isReadyForMoreMediaData else { dropped += 1; return false }
-        if adaptor.append(buf, withPresentationTime: CMTime(value: slot, timescale: fps)) {
-            lastSlot = slot
-            return true
+        guard slot > lastSlot, input.isReadyForMoreMediaData else { return false }
+        guard adaptor.append(buf, withPresentationTime: CMTime(value: slot, timescale: fps)) else {
+            return false
         }
-        dropped += 1
-        return false
+        lastSlot = slot
+        return true
     }
 
-    /// Repeat the last frame into every empty slot before `slot` (exclusive).
-    private func fill(upTo slot: Int64) {
-        guard let last = lastBuffer else { return }
-        var s = lastSlot + 1
-        while s < slot {
-            if append(last, slot: s) { duplicated += 1 }
-            s += 1
+    /// Repeat `buf` into `slots`, stopping at the first one the writer will not take.
+    private func repeatFrame(_ buf: CVPixelBuffer?, _ slots: [Int64]) {
+        guard let buf = buf else { return }
+        for s in slots {
+            guard append(buf, slot: s) else { break }
+            duplicated += 1
         }
+    }
+
+    private func tick() {
+        guard !stopping, let plan = plan else { return }
+        repeatFrame(lastBuffer, SlotPlan.onTick(lastSlot: lastSlot,
+                                                nowSlot: plan.slot(host: CACurrentMediaTime())))
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -379,23 +470,32 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
               let status = SCFrameStatus(rawValue: raw) else { return }
         guard status == .complete, let pixels = sb.imageBuffer else { return }
         let pts = sb.presentationTimeStamp.seconds
-        if firstPTS < 0 {
+        if plan == nil {
             let host = CACurrentMediaTime()
             guard writer.startWriting() else {
                 fail("writer failed to start: \(writer.error?.localizedDescription ?? "unknown")")
             }
             writer.startSession(atSourceTime: .zero)
-            firstPTS = pts
+            plan = SlotPlan(fps: Double(fps), firstPTS: pts, firstArrivalHost: host)
             var m = meta
             m["started_host_time"] = host        // CACurrentMediaTime when the first sample arrived
             m["first_pts"] = pts                 // that sample's PTS; output frame 0 == this time
             m["arrival_latency"] = host - pts    // ~one frame when PTS is on the host clock
             emit(m)
+            let t = DispatchSource.makeTimerSource(queue: queue)
+            t.schedule(deadline: .now(), repeating: 1.0 / Double(fps), leeway: .milliseconds(2))
+            t.setEventHandler { [weak self] in self?.tick() }
+            t.resume()
+            timer = t
         }
-        let slot = Int64(((pts - firstPTS) * Double(fps)).rounded())
-        guard slot > lastSlot else { skipped += 1; return }   // two samples in one slot: keep the first
-        fill(upTo: slot)
-        if append(pixels, slot: slot) { captured += 1; lastBuffer = pixels }
+        guard let plan = plan else { return }
+        let slot = plan.slot(pts: pts)
+        let step = SlotPlan.onFrame(lastSlot: lastSlot, slot: slot)
+        let previous = lastBuffer
+        lastBuffer = pixels                  // later repeats show THIS picture even if it drops
+        if step.real != slot { shifted += 1 }
+        repeatFrame(previous, step.repeats)
+        if append(pixels, slot: step.real) { captured += 1 } else { dropped += 1 }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -408,12 +508,17 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     func stop(at stopHost: Double) {
         queue.async {
             self.stopping = true
-            guard self.firstPTS >= 0 else {
+            self.timer?.cancel()
+            self.timer = nil
+            guard let plan = self.plan else {
                 fail("stopped before the first frame arrived")
             }
             // Hold the last frame up to the stop instant so the file lasts as long as the take.
-            let endSlot = max(self.lastSlot + 1, Int64(((stopHost - self.firstPTS) * Double(self.fps)).rounded()))
-            self.fill(upTo: endSlot)
+            // endSession sets the duration, so any slot the writer will not take just holds.
+            let endSlot = max(self.lastSlot + 1, plan.slot(host: stopHost))
+            if endSlot - 1 > self.lastSlot {
+                self.repeatFrame(self.lastBuffer, Array((self.lastSlot + 1)...(endSlot - 1)))
+            }
             self.lastBuffer = nil
             self.input.markAsFinished()
             self.writer.endSession(atSourceTime: CMTime(value: endSlot, timescale: self.fps))
@@ -425,7 +530,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
                       "frames": Int(endSlot),
                       "duration": Double(endSlot) / Double(self.fps),
                       "captured": self.captured, "duplicated": self.duplicated,
-                      "dropped": self.dropped, "skipped": self.skipped])
+                      "dropped": self.dropped, "shifted": self.shifted])
                 exit(0)
             }
         }
@@ -524,6 +629,7 @@ let rest = argv.dropFirst(2)
 switch argv[1] {
 case "now": cmdNow()
 case "perms": cmdPerms()
+case "selftest": cmdSelftest()
 case "front": cmdFront()
 case "record": cmdRecord(Args(rest))
 case "move": cmdMove(Args(rest))

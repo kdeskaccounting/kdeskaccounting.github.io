@@ -10,6 +10,7 @@ import json
 import pathlib
 import signal
 import subprocess
+import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 SRC = HERE / "kdrec" / "kdrec.swift"
@@ -46,12 +47,18 @@ def args_for_click():
     return ["click"]
 
 
-def args_for_type(text, cps=9):
+def args_for_type(text, cps=9, seed=None):
+    """Keystroke timing jitters ±25 % from a fixed seed (kdrec's default 842), so runs repeat."""
     if not text:
         raise ValueError("type needs non-empty text")
     if float(cps) <= 0:
         raise ValueError(f"cps must be > 0, got {cps}")
-    return ["type", "--text", text, "--cps", _num(cps)]
+    args = ["type", "--text", text, "--cps", _num(cps)]
+    if seed is not None:
+        if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2 ** 63:
+            raise ValueError(f"seed must be an int 0..2**63-1, got {seed!r}")
+        args += ["--seed", str(seed)]
+    return args
 
 
 def normalise_combo(combo):
@@ -149,29 +156,47 @@ class Recording:
         self.cmd = [binary or str(BIN), *args_for_record(title_contains, fps, out)]
         self.proc = None
         self.start_info = None
+        self._err = None
+
+    def _stderr(self):
+        self._err.seek(0)
+        return self._err.read().decode("utf-8", "replace").strip()
 
     def start(self, timeout=15):
-        self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        # stderr goes to a temp file, not a pipe nobody drains during a long take.
+        self._err = tempfile.TemporaryFile()
+        self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=self._err,
                                      text=True)
         import selectors
         sel = selectors.DefaultSelector()
         sel.register(self.proc.stdout, selectors.EVENT_READ)
         if not sel.select(timeout):
             self.proc.kill()
+            self.proc.wait()
             raise KdrecError(f"record produced no first frame in {timeout}s")
         line = self.proc.stdout.readline()
         if not line:
             rc = self.proc.wait()
-            raise KdrecError(f"record exited {rc} before the first frame: "
-                             f"{self.proc.stderr.read().strip()}")
-        self.start_info = _parse(line)
+            raise KdrecError(f"record exited {rc} before the first frame: {self._stderr()}")
+        try:
+            self.start_info = _parse(line)
+        except KdrecError:
+            self.proc.kill()
+            self.proc.wait()
+            raise
         return self.start_info
 
     def stop(self, timeout=30):
         self.proc.send_signal(signal.SIGINT)
-        out, err = self.proc.communicate(timeout=timeout)
+        try:
+            out, _ = self.proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.communicate()
+            raise KdrecError(f"record did not finish within {timeout}s of SIGINT; killed "
+                             f"(the .mov is likely unusable): {self._stderr()}")
         lines = [l for l in out.splitlines() if l.strip()]
         if not lines:
             raise KdrecError(f"record printed nothing on stop (rc {self.proc.returncode}): "
-                             f"{err.strip()}")
+                             f"{self._stderr()}")
         return _parse(lines[-1], self.proc.returncode)

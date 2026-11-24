@@ -34,6 +34,17 @@ def test_args_for_type_defaults_to_9_cps():
     assert kdrec.args_for_type("5.25") == ["type", "--text", "5.25", "--cps", "9"]
 
 
+def test_args_for_type_passes_seed():
+    assert kdrec.args_for_type("ab", cps=12, seed=7) == [
+        "type", "--text", "ab", "--cps", "12", "--seed", "7"]
+
+
+@pytest.mark.parametrize("seed", [-1, 2 ** 63, 1.5, "7", True])
+def test_args_for_type_rejects_bad_seed(seed):
+    with pytest.raises(ValueError):
+        kdrec.args_for_type("ab", seed=seed)
+
+
 def test_args_for_type_rejects_empty_text():
     with pytest.raises(ValueError):
         kdrec.args_for_type("")
@@ -110,6 +121,33 @@ def test_built_binary_now_and_argument_errors():
         kdrec.run("move", "--x", "1")
     with pytest.raises(kdrec.KdrecError, match="unknown subcommand"):
         kdrec.run("bogus")
+    # Bad numbers must come back as JSON errors, never a Swift trap.
+    for seed in ("-1", "1e400", "99999999999999999999"):
+        with pytest.raises(kdrec.KdrecError, match="--seed"):
+            kdrec.run("type", "--text", "x", "--seed", seed)
+    with pytest.raises(kdrec.KdrecError, match="--count"):
+        kdrec.run("click", "--count", "1e300")
+
+
+@needs_swiftc
+def test_record_slot_arithmetic_selftest():
+    # The frame-slot plan record uses (bounded repeat bursts, late samples shifted not
+    # dropped, timer never takes a slot a real sample may still claim) is pure Swift.
+    kdrec.build()
+    r = kdrec.run("selftest")
+    assert r["ok"] is True and r["checks"] >= 13
+
+
+def test_recording_stop_kills_on_timeout(tmp_path):
+    fake = tmp_path / "fake"
+    fake.write_text("#!/bin/sh\ntrap '' INT\necho '{\"started_host_time\": 1, \"first_pts\": 1}'\n"
+                    "exec sleep 30\n")
+    fake.chmod(0o755)
+    rec = kdrec.Recording("x", 60, str(tmp_path / "o.mov"), binary=str(fake))
+    assert rec.start(timeout=5)["first_pts"] == 1
+    with pytest.raises(kdrec.KdrecError, match="did not finish"):
+        rec.stop(timeout=0.5)
+    assert rec.proc.poll() is not None
 
 
 # ---- live ---------------------------------------------------------------------------------
@@ -130,6 +168,9 @@ def test_front_reports_finder_when_frontmost():
     f = kdrec.run("front")
     assert f["app"] == "com.apple.finder"
     assert isinstance(f["windows"], list)
+    for w in f["windows"]:
+        assert set(w) == {"title", "layer", "bounds"}
+        assert isinstance(w["layer"], int)
 
 
 @live
@@ -148,6 +189,7 @@ def test_record_two_seconds_of_textedit_window(tmp_path):
         time.sleep(2.0)
         stop = rec.stop()
         assert stop["frames"] > 0
+        assert stop["dropped"] == 0, stop
     finally:
         subprocess.run(["osascript", "-e",
                         f'tell application "TextEdit" to close (every document whose name '
