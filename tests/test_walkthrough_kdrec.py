@@ -65,6 +65,19 @@ def test_args_for_record():
         "record", "--title-contains", "Book1", "--fps", "60", "--out", "/tmp/x.mov"]
 
 
+def test_args_for_record_with_bundle():
+    assert kdrec.args_for_record("Book1", 60, "/tmp/x.mov", bundle="com.microsoft.Excel") == [
+        "record", "--title-contains", "Book1", "--bundle", "com.microsoft.Excel",
+        "--fps", "60", "--out", "/tmp/x.mov"]
+    with pytest.raises(ValueError):
+        kdrec.args_for_record("Book1", 60, "/tmp/x.mov", bundle="")
+
+
+def test_recording_passes_bundle():
+    rec = kdrec.Recording("Book1", 60, "/tmp/x.mov", binary="/bin/kdrec", bundle="com.apple.TextEdit")
+    assert rec.cmd[rec.cmd.index("--bundle") + 1] == "com.apple.TextEdit"
+
+
 def test_args_for_click():
     assert kdrec.args_for_click() == ["click"]
 

@@ -9,7 +9,7 @@
 //   kdrec selftest                             checks the record frame-slot arithmetic
 //   kdrec perms                                {"screen_recording", "accessibility"}  (no prompt)
 //   kdrec front                                {"app", "pid", "title", "bounds", "windows": [{"title", "layer", "bounds"}], ...}
-//   kdrec record --title-contains T --fps 60 --out F.mov [--codec hevc|prores]
+//   kdrec record --title-contains T [--bundle ID] --fps 60 --out F.mov [--codec hevc|prores]
 //       first frame: {"started_host_time", "first_pts", "fps", "width", "height", "scale", ...}
 //       on SIGINT:   {"stopped_host_time", "frames", "captured", "duplicated", "dropped", "shifted", "max_shift_slots", ...}
 //   kdrec move --x X --y Y --ms D              cubic in-out glide, 120 Hz mouseMoved
@@ -616,6 +616,8 @@ var sigintSource: DispatchSourceSignal?
 
 func cmdRecord(_ a: Args) {
     let needle = a.string("title-contains")
+    let bundle = a.values["bundle"]          // optional: only windows owned by this app
+    if let b = bundle, b.isEmpty { fail("--bundle is empty") }
     let fpsD = a.double("fps", default: 60)
     guard fpsD >= 1, fpsD <= 120, fpsD == fpsD.rounded() else { fail("--fps must be a whole number 1..120") }
     let fps = Int32(fpsD)
@@ -641,10 +643,11 @@ func cmdRecord(_ a: Args) {
         }
         let matches = content.windows.filter {
             $0.isOnScreen && $0.windowLayer == 0 && ($0.title ?? "").contains(needle)
+                && (bundle == nil || $0.owningApplication?.bundleIdentifier == bundle)
         }
         guard matches.count == 1, let win = matches.first else {
             let titles = matches.map { "\($0.owningApplication?.bundleIdentifier ?? "?"): \($0.title ?? "")" }
-            fail("need exactly one on-screen window titled *\(needle)*, found \(matches.count): \(titles)")
+            fail("need exactly one on-screen window titled *\(needle)*\(bundle.map { " owned by \($0)" } ?? ""), found \(matches.count): \(titles)")
         }
         let filter = SCContentFilter(desktopIndependentWindow: win)
         let scale = Double(filter.pointPixelScale)

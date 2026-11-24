@@ -78,10 +78,17 @@ def args_for_key(combo):
     return ["key", "--combo", normalise_combo(combo)]
 
 
-def args_for_record(title_contains, fps, out):
+def args_for_record(title_contains, fps, out, bundle=None):
+    """`bundle` (e.g. com.microsoft.Excel) restricts the title match to that app's windows,
+    so a browser tab with the same title cannot make the match ambiguous."""
     if not title_contains:
         raise ValueError("record needs a window-title substring")
-    return ["record", "--title-contains", title_contains, "--fps", _num(fps), "--out", str(out)]
+    args = ["record", "--title-contains", title_contains]
+    if bundle is not None:
+        if not bundle:
+            raise ValueError("bundle must be a non-empty bundle id")
+        args += ["--bundle", bundle]
+    return args + ["--fps", _num(fps), "--out", str(out)]
 
 
 def frame_for_host_time(host_time, start, fps):
@@ -152,8 +159,8 @@ def now(binary=None):
 class Recording:
     """`kdrec record` as a background process: start() blocks until the first frame."""
 
-    def __init__(self, title_contains, fps, out, binary=None):
-        self.cmd = [binary or str(BIN), *args_for_record(title_contains, fps, out)]
+    def __init__(self, title_contains, fps, out, binary=None, bundle=None):
+        self.cmd = [binary or str(BIN), *args_for_record(title_contains, fps, out, bundle=bundle)]
         self.proc = None
         self.start_info = None
         self._err = None

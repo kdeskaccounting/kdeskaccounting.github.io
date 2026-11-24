@@ -250,7 +250,7 @@ def run(events, *, excel, kdrec, out_dir, rehearse=False, kill_file="build/walkt
             first_rects = _measure_points(r, refs)     # before capture: no osascript on take
             r.scroll = {r.active: tuple(excel.scroll_state())}
             rec = kdrec.Recording(_stem(r.name), CAPTURE_FPS,
-                                  os.path.join(out_dir, "capture.mov"))
+                                  os.path.join(out_dir, "capture.mov"), bundle=EXCEL_BUNDLE)
             start = rec.start()
             return _live(r, rec, start, events, refs, end_t, first_rects)
         except RunAborted:

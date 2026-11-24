@@ -26,8 +26,9 @@ class Clock:
 
 
 class FakeRecording:
-    def __init__(self, owner, title, fps, out):
+    def __init__(self, owner, title, fps, out, bundle=None):
         self.owner, self.title, self.fps, self.out = owner, title, fps, out
+        self.bundle = bundle
         self.stopped = False
 
     def start(self):
@@ -63,8 +64,8 @@ class FakeKdrec:
     def now(self):
         return self.clock.t
 
-    def Recording(self, title, fps, out):
-        r = FakeRecording(self, title, fps, out)
+    def Recording(self, title, fps, out, bundle=None):
+        r = FakeRecording(self, title, fps, out, bundle)
         self.recordings.append(r)
         return r
 
@@ -187,6 +188,7 @@ def test_kill_file_aborts(tmp_path):
     assert (tmp_path / "out" / "ABORTED").exists()
     assert len(read_events(tmp_path)) == 1
     assert kd.recordings[0].stopped
+    assert kd.recordings[0].bundle == "com.microsoft.Excel"   # never a same-titled browser tab
 
 
 def test_kill_file_present_before_start_aborts_without_capture(tmp_path):
