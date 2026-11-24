@@ -109,11 +109,15 @@ def record_preflight(spec, root):
     frozen = json.loads(frozen_path.read_text(encoding="utf-8"))
     bad = []
     for beat, exp in _expects(spec).items():
+        got = frozen.get(beat)
+        if not isinstance(got, dict):
+            bad.append(f"beat {beat}: not in frozen.json")
+            continue
         for ref, want in exp.items():
-            if ref not in frozen:
-                bad.append(f"{beat}: {ref} not in frozen.json")
-            elif not recorder.values_match(want, frozen[ref]):
-                bad.append(f"{beat}: {ref} expect {want!r}, rehearsal read {frozen[ref]!r}")
+            if ref not in got:
+                bad.append(f"beat {beat}: {ref} not in frozen.json")
+            elif not recorder.values_match(want, got[ref]):
+                bad.append(f"beat {beat}: {ref} expect {want!r}, rehearsal read {got[ref]!r}")
     if bad:
         raise RecordRefused("frozen.json does not match the spec's expect values: "
                             + "; ".join(bad))
@@ -160,14 +164,18 @@ def rehearse_stage(spec_path, out_root=None):
         values = recorder.run(spec_mod.actions_in_order(spec), excel=excel, kdrec=kdrec,
                               out_dir=str(root / "rehearse"), rehearse=True, expects=expects,
                               kill_file=str(BUILD / "STOP"))
+    except recorder.RunAborted as e:
+        print(f"ABORTED: {e.reason}", file=sys.stderr)
+        return 4
     finally:
         excel.close_no_save()
     (root / "frozen.json").write_text(json.dumps(values, indent=2, sort_keys=True) + "\n",
                                       encoding="utf-8")
-    diffs = [f"{b}: {ref} spec {want!r} vs read {values.get(ref)!r}"
+    diffs = [f"beat {b}: {ref} spec {want!r} vs read {values.get(b, {}).get(ref)!r}"
              for b, exp in expects.items() for ref, want in exp.items()
-             if not recorder.values_match(want, values.get(ref))]
-    print(f"frozen.json: {len(values)} values -> {root / 'frozen.json'}")
+             if not recorder.values_match(want, values.get(b, {}).get(ref))]
+    n = sum(len(v) for v in values.values())
+    print(f"frozen.json: {n} values in {len(values)} beats -> {root / 'frozen.json'}")
     for d in diffs:
         print(f"DIFFERS {d}")
     return 1 if diffs else 0

@@ -106,9 +106,19 @@ class FakeExcel:
         return ""
 
 
+def _xlsx(path, extra=()):
+    import zipfile
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("xl/workbook.xml", "<workbook/>")
+        for name in extra:
+            z.writestr(name, "<x/>")
+    return path
+
+
 def _open(tmp_path, monkeypatch, fake=None, full_name=None):
     src = tmp_path / "Book One.xlsx"
-    src.write_bytes(b"abc")
+    _xlsx(src)
     launched = []
     monkeypatch.setattr(excel, "_state", {})
 
@@ -120,7 +130,7 @@ def _open(tmp_path, monkeypatch, fake=None, full_name=None):
 
     fake = fake or FakeExcel()
     monkeypatch.setattr(excel, "osascript", fake)
-    copy = excel.open_copy(str(src), "900150983cd24fb0d6963f7d28e17f72", launch=launch,
+    copy = excel.open_copy(str(src), excel.md5_file(str(src)), launch=launch,
                            wait=lambda name, timeout: None)
     return src, copy, launched, fake
 
@@ -133,7 +143,7 @@ def test_open_copy_copies_into_temp_under_unique_name_and_opens_only_the_copy(
         name = os.path.basename(copy)
         assert name != src.name and name.startswith(excel.TEMP_PREFIX)
         assert name.endswith("-Book One.xlsx")
-        assert pathlib.Path(copy).read_bytes() == b"abc"
+        assert pathlib.Path(copy).read_bytes() == src.read_bytes()
         assert launched == [copy]
         assert not any(str(tmp_path) in s for s in fake.scripts)
         assert excel._state["name"] == name
@@ -692,3 +702,63 @@ def test_cell_rect_matches_border_with_frozen_panes(live_book, sheet, cell):
 def test_value_reads_and_no_dialog(live_book):
     assert excel.dialog_present() is None
     excel.value("A1")                                   # does not raise
+
+
+# ---- R13: Protected View / update links prevented at the source -----------------------------
+
+def test_open_copy_refuses_external_links_and_removes_temp_copy(tmp_path, monkeypatch):
+    src = _xlsx(tmp_path / "Linked.xlsx", extra=("xl/externalLinks/externalLink1.xml",))
+    monkeypatch.setattr(excel, "_state", {})
+    calls = []
+    monkeypatch.setattr(excel, "osascript", lambda s: calls.append(s) or "")
+    before = set(os.listdir(tempfile.gettempdir()))
+    with pytest.raises(excel.ExcelError, match="external links"):
+        excel.open_copy(str(src), excel.md5_file(str(src)),
+                        launch=lambda p: calls.append(p), wait=lambda n, t: None)
+    assert calls == []                                   # Excel never asked to open anything
+    new = set(os.listdir(tempfile.gettempdir())) - before
+    assert not [n for n in new if n.startswith(excel.TEMP_PREFIX)]
+
+
+def test_check_no_external_links_refuses_non_zip(tmp_path):
+    f = tmp_path / "b.xlsx"
+    f.write_bytes(b"abc")
+    with pytest.raises(excel.ExcelError, match="zip"):
+        excel.check_no_external_links(str(f))
+
+
+def test_check_no_external_links_accepts_plain_workbook(tmp_path):
+    assert excel.check_no_external_links(str(_xlsx(tmp_path / "ok.xlsx"))) is None
+
+
+@pytest.mark.skipif(not os.path.exists("/usr/bin/xattr"), reason="macOS xattr only")
+def test_strip_quarantine_removes_the_xattr(tmp_path):
+    import subprocess
+    f = tmp_path / "q.xlsx"
+    f.write_bytes(b"x")
+    subprocess.run(["xattr", "-w", excel.QUARANTINE, "0083;00000000;Safari;", str(f)],
+                   check=True)
+    excel.strip_quarantine(str(f))
+    out = subprocess.run(["xattr", str(f)], capture_output=True, text=True).stdout
+    assert excel.QUARANTINE not in out
+    excel.strip_quarantine(str(f))                       # absent already: fine
+
+
+def test_strip_quarantine_raises_if_it_survives():
+    class R:
+        def __init__(self, out):
+            self.stdout = out
+
+    with pytest.raises(excel.ExcelError, match="Protected View"):
+        excel.strip_quarantine("/tmp/x", run=lambda cmd, **k: R(excel.QUARANTINE + "\n"))
+
+
+def test_open_copy_strips_quarantine(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(excel, "strip_quarantine", lambda p: seen.append(p))
+    src, copy, launched, fake = _open(tmp_path, monkeypatch)
+    try:
+        assert seen == [copy] and launched == [copy]
+    finally:
+        os.unlink(copy)
+        os.rmdir(os.path.dirname(copy))

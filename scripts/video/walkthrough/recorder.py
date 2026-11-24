@@ -14,11 +14,12 @@ until first_pts + event t. Shortly before each action (CHECK_LEAD s) it checks:
 Any failure raises RunAborted and writes ABORTED (the reason) into out_dir: the partial
 capture is invalid. Each action appends {event_index, target_t, actual_start, actual_end}
 to events.jsonl, on the kdrec host clock relative to the first captured frame (first_pts).
-It also writes record.json (kdrec start/stop info) and rects.json (R6): every ref the spec
-uses -> its rect in captured-window PIXELS, measured when that ref's sheet is first active.
+It also writes record.json (kdrec start/stop info) and rects.json (R6/R15): every ref the
+spec uses -> [{from_t, rect}] in captured-window PIXELS, measured before capture for the
+starting sheet, when a sheet is first activated, and after every scroll.
 
-Rehearse: no capture, no waits (a short settle between actions). Returns {ref: value} for
-every expect key, read after that beat's actions. Same safety checks.
+Rehearse: no capture, no waits (a short settle between actions). Returns {beat_id: {ref: value}}
+for every expect, read after that beat's actions (R14). Same safety checks.
 
 Stdlib only.
 """
@@ -96,10 +97,16 @@ class _Run:
         self.sig = None
 
     # safety ------------------------------------------------------------------------------
-    def check(self, what):
+    def check_kill(self, what):
         if self.kill_file and os.path.exists(self.kill_file):
             raise RunAborted(f"kill file {self.kill_file} present ({what})")
+
+    def check(self, what):
+        self.check_kill(what)
         f = self.kdrec.run("front")
+        if not f.get("titles_visible", True):
+            raise RunAborted(f"window titles are hidden ({what}): grant Screen Recording to "
+                             "the terminal that runs kdrec (Stephen clicks Allow)")
         app = f.get("app")
         if app != EXCEL_BUNDLE:
             raise RunAborted(f"focus lost ({what}): frontmost app is {app or '?'} "
@@ -181,7 +188,8 @@ def _mark_aborted(out_dir, reason):
 def run(events, *, excel, kdrec, out_dir, rehearse=False, kill_file="build/walkthrough/STOP",
         expects=None, refs=(), end_t=None, clock=None, sleep=time.sleep):
     """See the module docstring. Live returns {events, record, rects, events_path, ...};
-    rehearse returns {ref: value} for every key of `expects` ({beat_id: {ref: expected}})."""
+    rehearse returns {beat_id: {ref: value}} for every beat of `expects`
+    ({beat_id: {ref: expected}})."""
     os.makedirs(out_dir, exist_ok=True)
     for stale in ("ABORTED", "events.jsonl", "rects.json", "record.json"):
         p = os.path.join(out_dir, stale)
@@ -196,10 +204,12 @@ def run(events, *, excel, kdrec, out_dir, rehearse=False, kill_file="build/walkt
             if rehearse:
                 return _rehearse(r, events, expects or {})
             r.now = clock or _clock_for(kdrec)
+            refs = list(dict.fromkeys(refs))
+            first_rects = _measure_points(r, refs)     # before capture: no osascript on take
             rec = kdrec.Recording(_stem(r.name), CAPTURE_FPS,
                                   os.path.join(out_dir, "capture.mov"))
             start = rec.start()
-            return _live(r, rec, start, events, list(dict.fromkeys(refs)), end_t)
+            return _live(r, rec, start, events, refs, end_t, first_rects)
         except RunAborted:
             raise
         except (Exception, KeyboardInterrupt) as e:   # kdrec/Excel failure or ^C: invalid
@@ -222,64 +232,102 @@ def _base_time(start):
     return first if abs(arrived - first) <= _kdrec_mod.HOST_CLOCK_TOLERANCE else arrived
 
 
-def _wait_until(r, host_t):
+def _wait_until(r, host_t, what="waiting"):
     while True:
+        r.check_kill(what)
         d = host_t - r.now()
         if d <= 0:
             return
         r.sleep(d if d < 0.02 else min(d - 0.005, 0.5))
 
 
-def _measure_rects(r, pending, found, frame, scale):
-    for ref in list(pending):
-        sheet = _sheet_of(ref)
-        if sheet is not None and sheet != r.active:
+def _on_sheet(ref, sheet):
+    s = _sheet_of(ref)
+    return s is None or s == sheet
+
+
+MEASURE_RETRY_S = 1.0   # a tab click lands asynchronously: geometry may lag the switch
+
+
+def _measure_points(r, refs):
+    """{ref: global-point rect} for every ref on the ACTIVE sheet (sheetless refs count)."""
+    out = {}
+    for ref in refs:
+        if not _on_sheet(ref, r.active):
             continue
-        found[ref] = to_pixels(r.excel.cell_rect(ref), frame, scale)
-        pending.remove(ref)
+        waited = 0.0
+        while True:
+            try:
+                out[ref] = tuple(float(v) for v in r.excel.cell_rect(ref))
+                break
+            except Exception:
+                if waited >= MEASURE_RETRY_S:
+                    raise
+                r.sleep(0.1)
+                waited += 0.1
+    return out
 
 
-def _live(r, rec, start, events, refs, end_t):
+def _live(r, rec, start, events, refs, end_t, first_rects):
+    """rects.json (R15): {"window": {x, y, w, h (points), scale, width, height (pixels)},
+    "refs": {ref: [{"from_t", "rect": [x, y, w, h] pixels}]}, "missing": [...]}. A ref's
+    entry is re-measured when its sheet is first activated and after every scroll; from_t is
+    on the events.jsonl clock (seconds from the first captured frame)."""
     out = r.out_dir
     base = _base_time(start)
     frame, scale = start["window_frame"], float(start["scale"])
-    pending, rects = list(refs), {}
+    rects = {ref: [] for ref in refs}
+    seen = {r.active}
+
+    def add(found, t):
+        for ref, pts in found.items():
+            px = to_pixels(pts, frame, scale)
+            rects.setdefault(ref, []).append(
+                {"from_t": t, "rect": [px["x"], px["y"], px["w"], px["h"]]})
+
+    add(first_rects, 0.0)
     path = os.path.join(out, "events.jsonl")
     log = open(path, "a", encoding="utf-8")
     try:
-        _measure_rects(r, pending, rects, frame, scale)
         for i, ev in enumerate(events):
+            what = f"event {i} ({ev.get('beat')} #{ev.get('index')} {ev['do']})"
             target = float(ev["t"])
-            _wait_until(r, base + target - CHECK_LEAD)
-            r.check(f"before event {i} ({ev.get('beat')} #{ev.get('index')} {ev['do']})")
-            _wait_until(r, base + target)
+            _wait_until(r, base + target - CHECK_LEAD, f"before {what}")
+            r.check(f"before {what}")
+            _wait_until(r, base + target, f"before {what}")
             a0, a1 = r.act(ev)
             log.write(json.dumps({"event_index": i, "beat": ev.get("beat"),
                                   "index": ev.get("index"), "do": ev["do"],
                                   "target_t": target, "actual_start": a0 - base,
                                   "actual_end": a1 - base}) + "\n")
             log.flush()
-            _measure_rects(r, pending, rects, frame, scale)
+            if ev["do"] == "scroll" or r.active not in seen:
+                seen.add(r.active)
+                want = refs + ([ev["to"]] if ev["do"] == "scroll" and ev["to"] not in refs
+                               else [])
+                add(_measure_points(r, want), a1 - base)
         if end_t is not None:
-            _wait_until(r, base + float(end_t))
+            _wait_until(r, base + float(end_t), "during the end hold")
     finally:
         log.close()
+        missing = [ref for ref in refs if not rects.get(ref)]
         with open(os.path.join(out, "rects.json"), "w", encoding="utf-8") as f:
-            json.dump({"window_frame": frame, "scale": scale,
-                       "width": start.get("width"), "height": start.get("height"),
-                       "rects": rects, "missing": pending}, f, indent=2)
+            json.dump({"window": {"x": frame["x"], "y": frame["y"], "w": frame["w"],
+                                  "h": frame["h"], "scale": scale,
+                                  "width": start.get("width"), "height": start.get("height")},
+                       "refs": rects, "missing": missing}, f, indent=2)
     stop = rec.stop()
     r.stopped = True
     with open(os.path.join(out, "record.json"), "w", encoding="utf-8") as f:
         json.dump({"start": start, "stop": stop, "base_host_time": base}, f, indent=2)
     return {"events": len(events), "events_path": path, "record": start, "stop": stop,
-            "rects": os.path.join(out, "rects.json"), "missing_rects": pending}
+            "rects": os.path.join(out, "rects.json"), "missing_rects": missing}
 
 
 def _rehearse(r, events, expects):
     """`expects` is {beat_id: {ref: expected}} in SPEC order (beats without expects may map
     to {}). A beat's values are read once every action of it has run: before the first action
-    of any later beat, or at the end."""
+    of any later beat, or at the end. Returns {beat_id: {ref: value}} (R14)."""
     r.now = time.monotonic
     values, order, done = {}, list(expects), set()
 
@@ -290,8 +338,8 @@ def _rehearse(r, events, expects):
             done.add(b)
             if expects[b]:
                 r.sleep(REHEARSE_SETTLE)
-            for ref in expects[b]:
-                values[ref] = r.excel.value(ref)
+            if expects[b]:
+                values[b] = {ref: r.excel.value(ref) for ref in expects[b]}
 
     for i, ev in enumerate(events):
         if ev["beat"] in order:

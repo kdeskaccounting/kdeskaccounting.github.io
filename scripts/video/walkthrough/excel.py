@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import zipfile
 from dataclasses import dataclass
 
 from . import kdrec
@@ -631,6 +632,31 @@ def wait_for_workbook(name, timeout):
         time.sleep(0.5)
 
 
+QUARANTINE = "com.apple.quarantine"
+
+
+def check_no_external_links(path):
+    """Refuse a workbook Excel would open with an "update links" bar or prompt (R13): an
+    .xlsx is a zip, and external links live under xl/externalLinks/."""
+    if not zipfile.is_zipfile(path):
+        raise ExcelError(f"{path} is not an .xlsx (zip) workbook: refusing")
+    with zipfile.ZipFile(path) as z:
+        links = [n for n in z.namelist() if n.startswith("xl/externalLinks/")]
+    if links:
+        raise ExcelError(f"workbook has external links ({', '.join(links)}): Excel would "
+                         "show an update-links bar mid-recording; remove them from the source")
+
+
+def strip_quarantine(path, run=subprocess.run):
+    """Remove com.apple.quarantine so Excel does not open the copy in Protected View (R13).
+    Absent already is fine; still present afterwards raises."""
+    run(["xattr", "-d", QUARANTINE, path], capture_output=True, text=True)
+    left = run(["xattr", path], capture_output=True, text=True)
+    if QUARANTINE in (left.stdout or "").split():
+        raise ExcelError(f"could not remove {QUARANTINE} from {path}: Excel would open it in "
+                         "Protected View")
+
+
 def open_copy(src, md5, timeout=30, launch=None, wait=None):
     """Check src's MD5, copy it under a UNIQUE name into a fresh kdesk-wt-* temp dir, open
     the copy in Excel, and prove Excel's workbook of that name IS the copy.
@@ -649,6 +675,12 @@ def open_copy(src, md5, timeout=30, launch=None, wait=None):
     shutil.copyfile(src, copy)
     copy = assert_temp(copy)
     check_md5(copy, md5)
+    try:
+        check_no_external_links(copy)
+        strip_quarantine(copy)
+    except ExcelError:
+        shutil.rmtree(d, ignore_errors=True)
+        raise
     _state.clear()
     if osascript(script_exists(name)) == "true":
         raise ExcelError(f"a workbook named {name} is already open: refusing")
