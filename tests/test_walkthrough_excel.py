@@ -344,9 +344,13 @@ def test_script_geometry_reads_merge_area_freeze_and_scroll():
     for bit in ('set r to merge area of range "B5" of worksheet "Setup"',
                 "left position of r", "top of r", "width of r", "height of r",
                 "freeze panes of w", "split row of w", "split column of w",
-                "scroll row of w", "scroll column of w", "get offset",
-                "row offset spr column offset spc"):
+                "scroll row of w", "scroll column of w",
+                "left position of column (scroll column of w) of sh",
+                "top of row (scroll row of w) of sh",
+                "left position of column (spc + 1) of sh", "top of row (spr + 1) of sh"):
         assert bit in s, bit
+    # never offset from A1: a merged A1 banner makes Excel offset from its far edge (C5 -> V5)
+    assert "get offset" not in s
 
 
 def test_script_geometry_multi_cell_range_has_no_merge_area():

@@ -47,7 +47,8 @@ beats:
     camera: {focus: "Setup!C11", zoom: 1.6}
     actions:
       - {"on": {word: cell}, do: select, cell: "Setup!C11"}
-      - {"on": {word: change}, do: type, text: "5.25%", enter: true}
+      # C11 is percent-formatted: Excel adds the "%" as you type, so type the bare number
+      - {"on": {word: change}, do: type, text: "5.25", enter: true}
     expect: {"Setup!C11": 0.0525}
 
   # ---- Lease Data -------------------------------------------------------------------------

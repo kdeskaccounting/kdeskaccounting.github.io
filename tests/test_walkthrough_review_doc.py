@@ -77,4 +77,4 @@ def test_review_doc_cli_writes_review_md(tmp_path):
     assert rc == 0
     text = (tmp_path / "review.md").read_text(encoding="utf-8")
     assert "ASC 842 Lease Accounting Workbook" in text
-    assert '[on "change": type 5.25% + Enter]' in text
+    assert '[on "change": type 5.25 + Enter]' in text

@@ -220,7 +220,7 @@ def script_geometry(ref, name):
     pane's top-left when panes are frozen) and the frozen block's size. Order: GEOMETRY_KEYS.
     Errors if the ref's sheet isn't active: the window state belongs to the active sheet."""
     sheet, cells = parse_ref(ref)
-    a1 = f'(range "A1" of {_sheet_expr(sheet, name)})'
+    sh = _sheet_expr(sheet, name)
     lines = []
     if sheet is not None:
         lines.append(f"if name of active sheet is not {as_string(sheet)} then "
@@ -236,11 +236,15 @@ def script_geometry(ref, name):
         "end if",
         "set spr to split row of w",
         "set spc to split column of w",
-        f"set tl to get offset {a1} row offset ((scroll row of w) - 1) "
-        f"column offset ((scroll column of w) - 1)",
-        f"set fb to get offset {a1} row offset spr column offset spc",
+        # Positions come from column/row objects, never `get offset` from A1: when A1 is
+        # merged (a title banner), Excel offsets from the merge area's far edge (C5 -> V5).
+        f"set sh to {sh}",
+        "set tlx to left position of column (scroll column of w) of sh",
+        "set tly to top of row (scroll row of w) of sh",
+        "set fbx to left position of column (spc + 1) of sh",
+        "set fby to top of row (spr + 1) of sh",
         "return {left position of r, top of r, width of r, height of r, fz, spr, spc, "
-        "left position of tl, top of tl, left position of fb, top of fb}",
+        "tlx, tly, fbx, fby}",
     ]
     return _tell(*lines)
 
