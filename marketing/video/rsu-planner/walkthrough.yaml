@@ -1,0 +1,295 @@
+# RSU Tax Planner v1 - premium walkthrough (Stephen's voice, real Excel).
+# Schema: .superpowers/sdd/2026-11-23-premium-walkthroughs/context.md; validated by
+# scripts/video/walkthrough/spec.py. The tour follows the product page
+# (content/templates/rsu-planner/index.md): Setup, Grants, Vest Schedule, Tax Year Summary,
+# Quarterly Plan, Dashboard. Every `expect:` value was predicted from a LibreOffice
+# recalculation of a temp copy with the same typed inputs; `rehearse` reads the real values
+# back from Excel into frozen.json, and Stephen approves those at G2.
+# Typed inputs persist for the rest of the tour, so every number after them includes them
+# (Setup state supplemental withholding 5%, state marginal rate 6%; Grants G-2025-A total
+# shares 4,800, which makes the 2026 vest $120,000 - the free calculator's worked example).
+# Personal tax planning: the narration describes what the workbook calculates, never what
+# anyone should do. The word "price" is blocked by the spec validator, so the Setup default
+# share price is spoken as "share value".
+slug: rsu-planner
+product: RSU Tax Planner
+source: ~/kdeskaccountingtemplates/templates/rsu-planner/RSU_Tax_Planner_v1.xlsx
+source_md5: a2b8ab1d74d691236f06d2fac2d313b1
+workbook_name: RSU Tax Planner.xlsx
+window: {width: 1440, height: 860, zoom: 125}     # R17: Excel clamps the height to 860
+voice_name: "Stephen – Park Detective"
+tts: {provider: elevenlabs, model: eleven_v4}     # Stephen 2026-11-24: v4, the model his clone was trained on
+end_card: {price_from_gumroad: dqqhk, url: kdeskaccounting.com/templates/rsu-planner}
+
+beats:
+  # ---- Instructions (the workbook opens on this tab) -------------------------------------
+  - id: intro
+    narration: >-
+      This is my RSU tax planner. RSUs are taxed as pay when they vest, and most employers
+      withhold a flat twenty-two percent federal. Stacked on a salary, those dollars are
+      often taxed higher, and the difference shows up in April. This workbook does that
+      arithmetic for every grant and every vest through twenty thirty, in plain Excel with
+      no macros.
+    caption: {text: "Every grant, every vest, through 2030", "on": {word: grant}}
+    camera: {focus: "Instructions!A4:H12", zoom: 1.2}
+    actions:
+      - {"on": {word: difference}, do: move, cell: "Instructions!B6"}
+
+  # ---- Setup ------------------------------------------------------------------------------
+  - id: setup
+    narration: >-
+      Setup holds the inputs, the yellow cells: filing status, salary, pre-tax deductions,
+      pay periods and a planning date. The sample is a single filer with a one hundred
+      eighty thousand dollar salary, twenty-four paychecks a year, and a default share value
+      of one hundred dollars.
+    caption: {text: "Yellow cells are inputs", "on": {word: yellow}}
+    camera: {focus: "Setup!B4:C20", zoom: 1.2}
+    actions:
+      - {"on": {word: Setup}, do: tab, sheet: Setup}
+      - {"on": {word: salary, nth: 2}, do: move, cell: "Setup!C8"}
+      - {"on": {word: paychecks}, do: move, cell: "Setup!C12"}
+    expect: {"Setup!C6": "Single", "Setup!C8": 180000.0, "Setup!C12": 24.0, "Setup!C19": 100.0}
+
+  - id: setup-state
+    narration: >-
+      State rates start at zero. Say your state withholds five percent on vests, and your
+      marginal state rate is six. I enter the five here, and then the six, over here.
+    caption: {text: "State withholding vs. marginal rate", "on": {word: withholds}}
+    camera: {focus: "Setup!B12:C17", zoom: 1.5}
+    actions:
+      - {"on": {word: enter}, do: select, cell: "Setup!C14"}
+      # C14 and C15 are percent-formatted (0.00%): Excel adds the "%" as you type, so type
+      # the bare number
+      - {"on": {word: here, nth: 1}, do: type, text: "5", enter: true}
+      - {"on": {word: then}, do: select, cell: "Setup!C15"}
+      - {"on": {word: here, nth: 2}, do: type, text: "6", enter: true}
+    expect: {"Setup!C14": 0.05, "Setup!C15": 0.06}
+
+  - id: setup-prior
+    narration: >-
+      Below them is last year's total federal tax. It's blank in the sample, so the
+      safe-harbor test uses this year's tax only.
+    caption: {text: "Prior-year tax is optional", "on": {word: blank}}
+    camera: {focus: "Setup!B14:C20", zoom: 1.5}
+    actions:
+      - {"on": {word: blank}, do: move, cell: "Setup!C16"}
+
+  # ---- Grants -----------------------------------------------------------------------------
+  - id: grants
+    narration: >-
+      Grants holds one row per grant, up to twenty: shares, first vest date, how often, and
+      how many vests. The sample has two. One vests yearly from June twenty twenty-six, the
+      other quarterly from March twenty twenty-seven.
+    caption: {text: "One row per grant, up to twenty", "on": {word: row}}
+    camera: {focus: "Grants!A4:J6", zoom: 1.3}
+    actions:
+      - {"on": {word: Grants}, do: tab, sheet: Grants}
+      - {"on": {word: June}, do: move, cell: "Grants!D5"}
+      - {"on": {word: quarterly}, do: move, cell: "Grants!E6"}
+
+  - id: grants-typed
+    narration: >-
+      Say that first grant is four thousand eight hundred shares instead of twelve hundred.
+      I type it here. Each vest is now twelve hundred shares, or one hundred twenty thousand
+      dollars of income in twenty twenty-six.
+    caption: {text: "A bigger grant: 4,800 shares", "on": {word: type}}
+    camera: {focus: "Grants!A4:J6", zoom: 1.3}
+    actions:
+      - {"on": {word: first}, do: select, cell: "Grants!C5"}
+      - {"on": {word: here}, do: type, text: "4800", enter: true}
+      - {"on": {word: Each}, do: move, cell: "Grants!J5"}
+    expect: {"Grants!C5": 4800.0, "Grants!J5": 1200.0}
+
+  # ---- Vest Schedule ----------------------------------------------------------------------
+  - id: vest-schedule
+    narration: >-
+      Vest Schedule builds a row for every vest. Federal withholding is twenty-two percent,
+      or thirty-seven percent on supplemental wages past one million dollars in a year.
+    caption: {text: "Every vest, one row each", "on": {word: builds}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Vest, nth: 1}, do: tab, sheet: Vest Schedule}
+
+  - id: vest-first
+    narration: >-
+      The June twenty twenty-six vest is one hundred twenty thousand dollars of income.
+      Payroll withholds twenty-six thousand, four hundred dollars federal, and six thousand
+      for the state at the five percent from Setup.
+    caption: {text: "What payroll withholds on the vest", "on": {word: Payroll}}
+    camera: {focus: "Vest Schedule!A4:K6", zoom: 1.3}
+    actions:
+      - {"on": {word: income}, do: move, cell: "Vest Schedule!F5"}
+      - {"on": {word: federal}, do: move, cell: "Vest Schedule!J5"}
+      - {"on": {word: state}, do: move, cell: "Vest Schedule!K5"}
+    expect: {"Vest Schedule!F5": 120000.0,
+             "Vest Schedule!J5": 26400.0, "Vest Schedule!K5": 6000.0}
+
+  - id: vest-cover
+    narration: >-
+      Further right are Social Security up to the wage base, Medicare, and total withholding.
+      The workbook sells shares to cover that total: four hundred ten of the twelve hundred,
+      leaving seven hundred ninety shares delivered.
+    caption: {text: "Shares sold to cover, shares delivered", "on": {word: sells}}
+    camera: {focus: "Vest Schedule!L4:S6", zoom: 1.3}
+    actions:
+      - {"on": {word: Further}, do: scroll, to: "Vest Schedule!L5"}
+      - {"on": {word: total, nth: 2}, do: move, cell: "Vest Schedule!O5"}
+      - {"on": {word: ten}, do: move, cell: "Vest Schedule!P5"}
+      - {"on": {word: delivered}, do: move, cell: "Vest Schedule!Q5"}
+    expect: {"Vest Schedule!M5": 6789.0, "Vest Schedule!N5": 1740.0, "Vest Schedule!O5": 40929.0,
+             "Vest Schedule!P5": 410.0, "Vest Schedule!Q5": 790.0}
+
+  - id: vest-gap
+    narration: >-
+      The last two columns tax the same income at the marginal rate: thirty-six thousand,
+      two hundred dollars and twenty-five cents. Less what was withheld, this vest's gap is
+      nine thousand, eight hundred dollars and twenty-five cents.
+    caption: {text: "The gap on this vest", "on": {word: gap}}
+    camera: {focus: "Vest Schedule!L4:S6", zoom: 1.3}
+    actions:
+      - {"on": {word: marginal}, do: move, cell: "Vest Schedule!R5"}
+      - {"on": {word: gap}, do: select, cell: "Vest Schedule!S5"}
+    expect: {"Vest Schedule!R5": 36200.25, "Vest Schedule!S5": 9800.25}
+
+  # ---- Tax Year Summary -------------------------------------------------------------------
+  - id: summary
+    narration: >-
+      Tax Year Summary does the math by year, twenty twenty-six through twenty thirty, down
+      to federal tax by bracket, on the IRS tables for twenty twenty-six. Later years reuse
+      them until new ones are published.
+    caption: {text: "Five years, side by side", "on": {word: math}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Summary}, do: tab, sheet: Tax Year Summary}
+    expect: {"Tax Year Summary!C7": 300000.0, "Tax Year Summary!C10": 283900.0,
+             "Tax Year Summary!C11": 68134.25}
+
+  - id: summary-slice
+    narration: >-
+      The tax on the RSU slice is the tax on everything minus the tax on salary alone. For
+      twenty twenty-six it comes to thirty-six thousand, two hundred dollars and twenty-five
+      cents, an effective thirty point one seven percent. The federal gap is the same nine
+      thousand, eight hundred dollars and twenty-five cents, matching the worked example on
+      my free RSU calculator.
+    caption: {text: "Tax on the RSU slice vs. withheld", "on": {word: slice}}
+    camera: {focus: "Tax Year Summary!B11:D17", zoom: 1.4}
+    actions:
+      - {"on": {word: comes}, do: move, cell: "Tax Year Summary!C14"}
+      - {"on": {word: effective}, do: move, cell: "Tax Year Summary!C15"}
+      - {"on": {word: federal}, do: select, cell: "Tax Year Summary!C17"}
+    expect: {"Tax Year Summary!C14": 36200.25, "Tax Year Summary!C15": 0.30166875,
+             "Tax Year Summary!C16": 26400.0, "Tax Year Summary!C17": 9800.25}
+
+  - id: summary-state
+    narration: >-
+      The state gap is one thousand two hundred dollars: the one-point difference between
+      the two state rates, applied to the vest income. That makes the estimated shortfall
+      eleven thousand dollars and twenty-five cents.
+    caption: {text: "Federal plus state shortfall", "on": {word: shortfall}}
+    camera: {focus: "Tax Year Summary!B16:D19", zoom: 1.5}
+    actions:
+      - {"on": {word: state, nth: 1}, do: move, cell: "Tax Year Summary!C18"}
+      - {"on": {word: shortfall}, do: move, cell: "Tax Year Summary!C19"}
+    expect: {"Tax Year Summary!C18": 1200.0, "Tax Year Summary!C19": 11000.25}
+
+  - id: summary-safe-harbor
+    narration: >-
+      Below that is the federal safe-harbor test: ninety percent of this year's tax, or the
+      prior-year amount if it's entered and lower. Against fifty-eight thousand, three
+      hundred thirty-four dollars withheld from salary and vests, the additional payments
+      that would reach it come to two thousand, nine hundred eighty-six dollars and
+      eighty-three cents.
+    caption: {text: "The federal safe-harbor test", "on": {word: test}}
+    camera: {focus: "Tax Year Summary!B20:D25", zoom: 1.4}
+    actions:
+      - {"on": {word: ninety}, do: move, cell: "Tax Year Summary!C21"}
+      - {"on": {word: withheld}, do: move, cell: "Tax Year Summary!C20"}
+      - {"on": {word: additional}, do: select, cell: "Tax Year Summary!C24"}
+    expect: {"Tax Year Summary!C20": 58334.0, "Tax Year Summary!C21": 61320.825,
+             "Tax Year Summary!C23": 61320.825, "Tax Year Summary!C24": 2986.825}
+
+  - id: summary-paycheck
+    narration: >-
+      The next row spreads that over the twenty-three paychecks left after the planning
+      date, one hundred twenty-nine dollars and eighty-six cents each. That's the W four,
+      step four c equivalent.
+    caption: {text: "Per paycheck: the W-4 Step 4(c) equivalent", "on": {word: paychecks}}
+    camera: {focus: "Tax Year Summary!B23:D25", zoom: 1.5}
+    actions:
+      - {"on": {word: paychecks}, do: move, cell: "Tax Year Summary!C25"}
+    expect: {"Tax Year Summary!C25": 129.861956521739}
+
+  # ---- Quarterly Plan ---------------------------------------------------------------------
+  - id: quarterly
+    narration: >-
+      Quarterly Plan takes the selected year, twenty twenty-six, and lays the safe-harbor
+      amount out as four equal installments, due April fifteenth, June fifteenth, September
+      fifteenth and January fifteenth.
+    caption: {text: "Four installments with due dates", "on": {word: installments}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Quarterly}, do: tab, sheet: Quarterly Plan}
+      - {"on": {word: April}, do: move, cell: "Quarterly Plan!C7"}
+    expect: {"Quarterly Plan!C4": 2026.0, "Quarterly Plan!H7": 15330.20625}
+
+  - id: quarterly-track
+    narration: >-
+      Each row compares cumulative withholding with the cumulative target. In April, salary
+      withholding alone is seven thousand, three hundred forty-seven dollars behind. The
+      June vest puts it ahead by September, and by January it ends two thousand, nine
+      hundred eighty-seven dollars short.
+    caption: {text: "Cumulative withholding vs. target", "on": {word: compares}}
+    camera: {focus: "Quarterly Plan!C6:I10", zoom: 1.2}
+    actions:
+      - {"on": {word: Each}, do: scroll, to: "Quarterly Plan!C4"}
+      - {"on": {word: behind}, do: move, cell: "Quarterly Plan!I7"}
+      - {"on": {word: ahead}, do: move, cell: "Quarterly Plan!I9"}
+      - {"on": {word: short}, do: move, cell: "Quarterly Plan!I10"}
+    expect: {"Quarterly Plan!G7": 7983.5, "Quarterly Plan!I7": 7346.70625,
+             "Quarterly Plan!G9": 50350.5, "Quarterly Plan!I9": 0.0,
+             "Quarterly Plan!G10": 58334.0, "Quarterly Plan!H10": 61320.825,
+             "Quarterly Plan!I10": 2986.825}
+
+  # ---- Dashboard --------------------------------------------------------------------------
+  - id: dashboard
+    narration: >-
+      The Dashboard puts the selected year on one page.
+    caption: {text: "The year on one page", "on": {word: page}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Dashboard}, do: tab, sheet: Dashboard}
+
+  - id: dashboard-kpis
+    narration: >-
+      Across the top: an estimated shortfall of about eleven thousand dollars, and an
+      effective rate of thirty point two percent on the RSU slice. Underneath, the
+      safe-harbor status reads short by two thousand, nine hundred eighty-seven dollars, and
+      the next vest is June fifteenth.
+    caption: {text: "Shortfall, rate, safe-harbor status", "on": {word: shortfall}}
+    camera: {focus: "Dashboard!B4:I8", zoom: 1.3}
+    actions:
+      - {"on": {word: shortfall}, do: move, cell: "Dashboard!B4"}
+      - {"on": {word: effective}, do: move, cell: "Dashboard!D4"}
+      - {"on": {word: status}, do: move, cell: "Dashboard!B7"}
+      - {"on": {word: next}, do: move, cell: "Dashboard!F7"}
+    expect: {"Dashboard!B4": 11000.25, "Dashboard!D4": 0.30166875, "Dashboard!F4": 26400.0,
+             "Dashboard!H4": 36200.25, "Dashboard!B7": "Short by $2,987",
+             "Dashboard!D7": 2986.825, "Dashboard!H7": "n/a"}
+
+  - id: dashboard-chart
+    narration: >-
+      Employer stock concentration needs two optional inputs, and it has no target. The
+      chart compares tax at the marginal rate with what was withheld, each year through
+      twenty thirty.
+    caption: {text: "Owed vs. withheld, by year", "on": {word: chart}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: concentration}, do: move, cell: "Dashboard!H7"}
+
+  - id: close
+    narration: >-
+      That's the workbook. It does the withholding arithmetic, not advice on shares or
+      payments. To start smaller, the free RSU calculator does one year at
+      kdeskaccounting.com.
+    caption: {text: "Try the free RSU calculator first", "on": {word: free}}
+    camera: {focus: window}

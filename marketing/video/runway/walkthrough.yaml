@@ -1,0 +1,335 @@
+# Startup Runway Calculator v1.1 - premium walkthrough (Stephen's voice, real Excel).
+# Schema: .superpowers/sdd/2026-11-23-premium-walkthroughs/context.md; validated by
+# scripts/video/walkthrough/spec.py. The tour follows the product page
+# (content/templates/runway/index.md) but uses the workbook's real tab names and layout
+# (the page predates v1.1: the scenario selector lives on the Dashboard, not Setup, and
+# starting cash is a Financing Inputs row). Every `expect:` value was predicted from a
+# LibreOffice recalculation of a temp copy with the same typed inputs; `rehearse` reads the
+# real values back from Excel into frozen.json, and Stephen approves those at G2.
+# Typed inputs persist for the rest of the tour, so every number after each one includes it:
+# Setup forecast length 36 (was 24); Financing Angel Round $50,000 in month 6 (was $0, month 1);
+# Dashboard scenario Pessimistic (was Base) - typed as text into the validated cell, never
+# through the dropdown arrow.
+slug: runway
+product: Startup Runway Calculator
+source: ~/kdeskaccountingtemplates/templates/runway/runway_v1.xlsx
+source_md5: 54385f9e16f9c0681ec73502249924ee
+workbook_name: Startup Runway Calculator.xlsx
+window: {width: 1440, height: 860, zoom: 125}     # R17: Excel clamps the height to 860
+voice_name: "Stephen – Park Detective"
+tts: {provider: elevenlabs, model: eleven_v4}     # Stephen 2026-11-24: v4, the model his clone was trained on
+end_card: {price_from_gumroad: runway-calculator, url: kdeskaccounting.com/templates/runway}
+
+beats:
+  # ---- Instructions (the workbook opens on this tab) -------------------------------------
+  - id: intro
+    narration: >-
+      This is my Startup Runway Calculator. It answers one question: how many months of cash
+      do you have left? It's plain Excel with no macros, and this Instructions tab lists the
+      steps in order. I'll go through every tab with the sample company that ships in the
+      file.
+    caption: {text: "How many months of cash are left", "on": {word: question}}
+    camera: {focus: "Instructions!B10:C16", zoom: 1.3}
+    actions:
+      - {"on": {word: steps}, do: move, cell: "Instructions!B10"}
+
+  # ---- Setup ------------------------------------------------------------------------------
+  - id: setup
+    narration: >-
+      Setup comes first: your company name, the month the forecast starts, and how far out to
+      project, twelve, twenty-four, thirty-six or forty-eight months.
+    caption: {text: "Start month and forecast length", "on": {word: forecast}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Setup}, do: tab, sheet: Setup}
+
+  - id: setup-length
+    narration: >-
+      This cell is the forecast length. The sample runs twenty-four months. I'll change it to
+      thirty-six, so we can see further out.
+    caption: {text: "Twelve to forty-eight months", "on": {word: length}}
+    camera: {focus: "Setup!B5:C9", zoom: 1.6}
+    actions:
+      - {"on": {word: cell}, do: select, cell: "Setup!C7"}
+      # C7 is a General-format list cell (12/24/36/48): typing a listed value is accepted
+      - {"on": {word: change}, do: type, text: "36", enter: true}
+    expect: {"Setup!C7": 36.0}
+
+  # ---- Dashboard (first look, Base scenario) ----------------------------------------------
+  - id: dashboard
+    narration: >-
+      The Dashboard is where the answer lives. The active scenario sits at the top, Base
+      right now, and under it are six cards.
+    caption: {text: "The answer on one page", "on": {word: answer}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Dashboard}, do: tab, sheet: Dashboard}
+      - {"on": {word: active}, do: move, cell: "Dashboard!E3"}
+    expect: {"Dashboard!E3": "Base"}
+
+  - id: dashboard-runway
+    narration: >-
+      Months of runway: sixteen. Cash runs out in May twenty twenty-six. Month one burns ten
+      thousand dollars, and the business first covers its burn in September twenty
+      twenty-six.
+    caption: {text: "Runway, cash-zero date, breakeven", "on": {word: runway}}
+    camera: {focus: "Dashboard!B5:L9", zoom: 1.3}
+    actions:
+      - {"on": {word: runway}, do: move, cell: "Dashboard!B5"}
+      - {"on": {word: runs}, do: move, cell: "Dashboard!F5"}
+      - {"on": {word: burns}, do: move, cell: "Dashboard!J5"}
+      - {"on": {word: covers}, do: move, cell: "Dashboard!F8"}
+    expect:
+      "Dashboard!B5": 16.0
+      "Dashboard!F5": "May 2026"
+      "Dashboard!J5": -10000.0
+      "Dashboard!F8": "Sep 2026"
+
+  - id: dashboard-capital
+    narration: >-
+      Peak cash is the highest balance in the window. Total capital required adds up the net
+      cash out of every month that loses money: ninety-one thousand and sixty-nine dollars.
+    caption: {text: "Peak cash and capital required", "on": {word: Peak}}
+    camera: {focus: "Dashboard!B5:L9", zoom: 1.3}
+    actions:
+      - {"on": {word: Peak}, do: move, cell: "Dashboard!B8"}
+      - {"on": {word: Total}, do: move, cell: "Dashboard!J8"}
+    expect: {"Dashboard!B8": 118079.15, "Dashboard!J8": 91069.43}
+
+  - id: dashboard-table
+    narration: >-
+      Below the cards is the month by month table: revenue, burn, net cash and the ending
+      balance. Select it and insert a chart if you want the picture. In May twenty twenty-six
+      the balance dips below zero, about eleven hundred dollars short.
+    caption: {text: "Month by month, ready to chart", "on": {word: table}}
+    camera: {focus: "Dashboard!B11:K30", zoom: 1.2}
+    actions:
+      - {"on": {word: Below, nth: 1}, do: scroll, to: "Dashboard!A11"}
+      - {"on": {word: dips}, do: move, cell: "Dashboard!J29"}
+    expect: {"Dashboard!J29": -1127.12}
+
+  # ---- Financing Inputs -------------------------------------------------------------------
+  - id: financing
+    narration: >-
+      Financing Inputs holds every cash inflow, up to twenty rows: loans, equity rounds,
+      grants. Your starting cash goes here too. The sample's seed round is one hundred
+      thousand dollars, received once, in month one.
+    caption: {text: "Starting cash is a financing row", "on": {word: starting}}
+    camera: {focus: "Financing Inputs!C5:H8", zoom: 1.4}
+    actions:
+      - {"on": {word: Financing}, do: tab, sheet: Financing Inputs}
+      - {"on": {word: seed}, do: move, cell: "Financing Inputs!E6"}
+    expect: {"Financing Inputs!E6": 100000.0, "Financing Inputs!F6": 1.0}
+
+  - id: financing-typed
+    narration: >-
+      Now say an angel round is coming: fifty thousand dollars, arriving in month six. I
+      enter the amount here, and then the month, over here.
+    caption: {text: "A $50,000 angel round in month six", "on": {word: angel}}
+    camera: {focus: "Financing Inputs!C5:H8", zoom: 1.4}
+    actions:
+      - {"on": {word: enter}, do: select, cell: "Financing Inputs!E7"}
+      - {"on": {word: here, nth: 1}, do: type, text: "50000", enter: true}
+      - {"on": {word: month, nth: 2}, do: select, cell: "Financing Inputs!F7"}
+      - {"on": {word: here, nth: 2}, do: type, text: "6", enter: true}
+    expect: {"Financing Inputs!E7": 50000.0, "Financing Inputs!F7": 6.0, "Financing Inputs!G7": "One-Time"}
+
+  # ---- Revenue Inputs ---------------------------------------------------------------------
+  - id: revenue
+    narration: >-
+      Revenue Inputs takes one row per revenue stream. The sample has subscription revenue
+      starting in month three at two thousand dollars a month.
+    caption: {text: "One row per revenue stream", "on": {word: stream}}
+    camera: {focus: "Revenue Inputs!C5:G7", zoom: 1.4}
+    actions:
+      - {"on": {word: Revenue, nth: 1}, do: tab, sheet: Revenue Inputs}
+      - {"on": {word: starting}, do: move, cell: "Revenue Inputs!D6"}
+      - {"on": {word: thousand}, do: move, cell: "Revenue Inputs!F6"}
+    expect: {"Revenue Inputs!D6": 3.0, "Revenue Inputs!F6": 2000.0}
+
+  - id: revenue-growth
+    narration: >-
+      Growth comes in two phases. This stream grows two hundred percent a year for its first
+      six months, then eighty percent after that, and it's capped at fifty thousand a month.
+      Rates are annual; the workbook divides by twelve for each month.
+    caption: {text: "Two-phase growth with a monthly cap", "on": {word: phases}}
+    camera: {focus: "Revenue Inputs!F5:K7", zoom: 1.4}
+    actions:
+      - {"on": {word: Growth}, do: scroll, to: "Revenue Inputs!E5"}
+      - {"on": {word: grows}, do: move, cell: "Revenue Inputs!H6"}
+      - {"on": {word: eighty}, do: move, cell: "Revenue Inputs!J6"}
+      - {"on": {word: capped}, do: move, cell: "Revenue Inputs!K6"}
+    expect:
+      "Revenue Inputs!H6": 2.0
+      "Revenue Inputs!I6": 6.0
+      "Revenue Inputs!J6": 0.8
+      "Revenue Inputs!K6": 50000.0
+
+  # ---- Fixed Expenses ---------------------------------------------------------------------
+  - id: fixed
+    narration: >-
+      Fixed Expenses are the costs that don't move with sales: payroll at eight thousand a
+      month, rent at fifteen hundred, and software at five hundred. Each line has a frequency,
+      monthly, quarterly, annual or one time, and a count of how many times it occurs.
+      Forty-eight covers the whole window.
+    caption: {text: "Frequency plus occurrences", "on": {word: frequency}}
+    camera: {focus: "Fixed Expenses!C5:H9", zoom: 1.3}
+    actions:
+      - {"on": {word: Fixed}, do: tab, sheet: Fixed Expenses}
+      - {"on": {word: payroll}, do: move, cell: "Fixed Expenses!E6"}
+      - {"on": {word: rent}, do: move, cell: "Fixed Expenses!E7"}
+      - {"on": {word: software}, do: move, cell: "Fixed Expenses!E8"}
+      - {"on": {word: occurs}, do: move, cell: "Fixed Expenses!G6"}
+    expect:
+      "Fixed Expenses!E6": 8000.0
+      "Fixed Expenses!E7": 1500.0
+      "Fixed Expenses!E8": 500.0
+      "Fixed Expenses!G6": 48.0
+
+  # ---- Variable Expenses ------------------------------------------------------------------
+  - id: variable
+    narration: >-
+      Variable Expenses scale with activity. Cost of goods starts in month three at two
+      hundred dollars, with the same two-phase growth: one hundred fifty percent a year for
+      six months, then fifty.
+    caption: {text: "Costs that scale with activity", "on": {word: scale}}
+    camera: {focus: "Variable Expenses!C5:J7", zoom: 1.3}
+    actions:
+      - {"on": {word: Variable}, do: tab, sheet: Variable Expenses}
+      - {"on": {word: goods}, do: move, cell: "Variable Expenses!E6"}
+      - {"on": {word: fifty, nth: 1}, do: move, cell: "Variable Expenses!H6"}
+      - {"on": {word: fifty, nth: 2}, do: move, cell: "Variable Expenses!J6"}
+    expect:
+      "Variable Expenses!D6": 3.0
+      "Variable Expenses!E6": 200.0
+      "Variable Expenses!H6": 1.5
+      "Variable Expenses!J6": 0.5
+
+  # ---- CapEx ------------------------------------------------------------------------------
+  - id: capex
+    narration: >-
+      The CapEx tab is for equipment and other large purchases. The sample buys three
+      thousand dollars of laptops in month one, as a single payment.
+    caption: {text: "Equipment and large purchases", "on": {word: equipment}}
+    camera: {focus: "CapEx!C5:G6", zoom: 1.5}
+    actions:
+      - {"on": {word: CapEx}, do: tab, sheet: CapEx}
+      - {"on": {word: laptops}, do: move, cell: "CapEx!E6"}
+    expect: {"CapEx!E6": 3000.0, "CapEx!F6": "One-Time"}
+
+  # ---- Scenario Assumptions ---------------------------------------------------------------
+  - id: scenarios
+    narration: >-
+      Scenario Assumptions holds the multipliers behind the three cases. Base is one across
+      the board. Optimistic lifts revenue twenty-five percent. Pessimistic cuts revenue
+      thirty-five percent and trims variable costs five percent. Each multiplier scales every
+      line in its category at once.
+    caption: {text: "Multipliers drive the scenarios", "on": {word: multipliers}}
+    camera: {focus: "Scenario Assumptions!B6:F9", zoom: 1.4}
+    actions:
+      - {"on": {word: Scenario}, do: tab, sheet: Scenario Assumptions}
+      - {"on": {word: Optimistic}, do: move, cell: "Scenario Assumptions!C8"}
+      - {"on": {word: Pessimistic}, do: move, cell: "Scenario Assumptions!C9"}
+      - {"on": {word: trims}, do: move, cell: "Scenario Assumptions!D9"}
+    expect:
+      "Scenario Assumptions!C7": 1.0
+      "Scenario Assumptions!C8": 1.25
+      "Scenario Assumptions!C9": 0.65
+      "Scenario Assumptions!D9": 0.95
+
+  # ---- Forecast Summary -------------------------------------------------------------------
+  - id: forecast
+    narration: >-
+      Forecast Summary pulls it all together, one row per month: revenue, fixed and variable
+      costs, financing, CapEx, burn rate, net cash and the ending balance. Nothing gets typed
+      on this tab.
+    caption: {text: "Every input, month by month", "on": {word: together}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Forecast}, do: tab, sheet: Forecast Summary}
+
+  - id: forecast-angel
+    narration: >-
+      Here's month six. The angel round lands in the financing column, so net cash that
+      month is positive: forty-two thousand, eight hundred ninety-one dollars.
+    caption: {text: "The angel round lands in month six", "on": {word: lands}}
+    camera: {focus: "Forecast Summary!A9:I12", zoom: 1.5}
+    actions:
+      - {"on": {word: month, nth: 1}, do: move, cell: "Forecast Summary!A11"}
+      - {"on": {word: financing}, do: move, cell: "Forecast Summary!F11"}
+      - {"on": {word: positive}, do: move, cell: "Forecast Summary!I11"}
+    expect: {"Forecast Summary!F11": 50000.0, "Forecast Summary!I11": 42891.16}
+
+  - id: forecast-end
+    narration: >-
+      Further down, the balance never goes below zero now. In May twenty twenty-six, where the
+      sample used to run out, there's forty-eight thousand, eight hundred seventy-three
+      dollars left, and month thirty-six ends at one hundred sixty-eight thousand and
+      seventy-nine.
+    caption: {text: "The balance stays above zero", "on": {word: never}}
+    camera: {focus: "Forecast Summary!B20:J41", zoom: 1.1}
+    actions:
+      - {"on": {word: Further}, do: scroll, to: "Forecast Summary!B20"}
+      - {"on": {word: used}, do: move, cell: "Forecast Summary!J22"}
+      - {"on": {word: ends}, do: move, cell: "Forecast Summary!J41"}
+    expect: {"Forecast Summary!J22": 48872.88, "Forecast Summary!J41": 168079.15}
+
+  # ---- Dashboard (after the angel round, then Pessimistic) --------------------------------
+  - id: dashboard-base
+    narration: >-
+      Back on the Dashboard, months of runway now reads no cash out. Breakeven is still
+      September twenty twenty-six, and peak cash is the last month's balance.
+    caption: {text: "No cash-out in the Base case", "on": {word: reads}}
+    camera: {focus: "Dashboard!B5:L9", zoom: 1.3}
+    actions:
+      - {"on": {word: Dashboard}, do: tab, sheet: Dashboard}
+      - {"on": {word: reads}, do: move, cell: "Dashboard!B5"}
+      - {"on": {word: Breakeven}, do: move, cell: "Dashboard!F8"}
+      - {"on": {word: peak}, do: move, cell: "Dashboard!B8"}
+    expect:
+      "Dashboard!B5": "No cash-out"
+      "Dashboard!F5": "No cash-out"
+      "Dashboard!F8": "Sep 2026"
+      "Dashboard!B8": 168079.15
+
+  - id: dashboard-pessimistic
+    narration: >-
+      Now the hard question: what if revenue comes in thirty-five percent lower? I type
+      Pessimistic into the scenario cell. Runway drops to twenty-two months, and cash runs out
+      in November twenty twenty-six.
+    caption: {text: "Switch to Pessimistic", "on": {word: Pessimistic}}
+    camera: {focus: "Dashboard!B3:L9", zoom: 1.3}
+    actions:
+      - {"on": {word: type}, do: select, cell: "Dashboard!E3"}
+      # E3 (merged E3:G3) is a list-validated text cell: type the value, never open the dropdown
+      - {"on": {word: Pessimistic}, do: type, text: "Pessimistic", enter: true}
+      - {"on": {word: drops}, do: move, cell: "Dashboard!B5"}
+      - {"on": {word: runs}, do: move, cell: "Dashboard!F5"}
+    expect:
+      "Dashboard!E3": "Pessimistic"
+      "Dashboard!B5": 22.0
+      "Dashboard!F5": "Nov 2026"
+
+  - id: dashboard-pessimistic-table
+    narration: >-
+      Breakeven moves out to April twenty twenty-seven. In the table, November ends about two
+      hundred ten dollars below zero, and the balance turns positive again in July twenty
+      twenty-seven. That's the month to plan around.
+    caption: {text: "A short gap to plan around", "on": {word: plan}}
+    camera: {focus: "Dashboard!B30:K44", zoom: 1.3}
+    actions:
+      - {"on": {word: Breakeven}, do: move, cell: "Dashboard!F8"}
+      - {"on": {word: table}, do: scroll, to: "Dashboard!A20"}
+      - {"on": {word: November}, do: move, cell: "Dashboard!J35"}
+      - {"on": {word: July}, do: move, cell: "Dashboard!J43"}
+    expect:
+      "Dashboard!F8": "Apr 2027"
+      "Dashboard!J35": -210.34
+      "Dashboard!J43": 698.4
+
+  - id: close
+    narration: >-
+      That's the workbook. There's also a free twelve-month version with the same layout, so
+      you can try it on your own numbers first. Both are at kdeskaccounting.com.
+    caption: {text: "Try the free twelve-month version first", "on": {word: free}}
+    camera: {focus: window}

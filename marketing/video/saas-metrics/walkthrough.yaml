@@ -1,0 +1,259 @@
+# SaaS Metrics & ARR Dashboard v1.0 - premium walkthrough (Stephen's voice, real Excel).
+# Schema: .superpowers/sdd/2026-11-23-premium-walkthroughs/context.md; validated by
+# scripts/video/walkthrough/spec.py. The tour follows the product page
+# (content/templates/saas-metrics/index.md): Setup, Monthly Data, Metrics, Dashboard,
+# Instructions. Every `expect:` value was predicted from a LibreOffice recalculation of a temp
+# copy with the same typed inputs; `rehearse` reads the real values back from Excel into
+# frozen.json, and Stephen approves those at G2.
+# Typed inputs persist for the rest of the tour, so every number after the Monthly Data beats
+# includes them (Setup gross margin 75%; December: 6 churned customers, $1,500 churned MRR).
+# Known workbook oddity (not narrated): months 13-24 have no data but still carry December's
+# ending MRR and customers forward, and show "Jan 1900" in the Metrics and Dashboard month
+# columns. Cameras stay on rows with data.
+slug: saas-metrics
+product: SaaS Metrics & ARR Dashboard
+source: ~/kdeskaccountingtemplates/templates/saas_metrics/SaaS_Metrics_ARR_Dashboard_v1.xlsx
+source_md5: 076d8b1d0a8454da1efe8b0c6411f28d
+workbook_name: SaaS Metrics and ARR Dashboard.xlsx
+window: {width: 1440, height: 860, zoom: 125}     # R17: Excel clamps the height to 860
+voice_name: "Stephen – Park Detective"
+tts: {provider: elevenlabs, model: eleven_v4}     # Stephen 2026-11-24: v4, the model his clone was trained on
+end_card: {price_from_gumroad: saas-metrics-dashboard, url: kdeskaccounting.com/templates/saas-metrics}
+
+beats:
+  # ---- Instructions (the workbook opens on this tab) -------------------------------------
+  - id: intro
+    narration: >-
+      This is my SaaS metrics and ARR dashboard. You enter your monthly MRR movements and
+      customer counts, and it calculates the numbers a board asks about: MRR, ARR, net revenue
+      retention, churn, customer acquisition cost, lifetime value and payback, for up to
+      twenty-four months. It's plain Excel with no macros. The quick start is three steps, and
+      I'll follow them with the twelve months of sample data that ship in the file.
+    caption: {text: "Monthly MRR in, board metrics out", "on": {word: calculates}}
+    camera: {focus: "Instructions!B9:H12", zoom: 1.3}
+    actions:
+      - {"on": {word: quick}, do: move, cell: "Instructions!B10"}
+
+  # ---- Setup ------------------------------------------------------------------------------
+  - id: setup
+    narration: >-
+      Step one is Setup: your company name, gross margin, the month your fiscal year starts,
+      and the period the Dashboard shows.
+    caption: {text: "Company, margin, fiscal year, period", "on": {word: company}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Setup}, do: tab, sheet: Setup}
+
+  - id: setup-margin
+    narration: >-
+      The sample company runs at an eighty percent gross margin, and that feeds lifetime value
+      and payback. Say ours is closer to seventy-five, so I'll change it right here.
+    caption: {text: "Gross margin feeds LTV and payback", "on": {word: feeds}}
+    camera: {focus: "Setup!B5:D8", zoom: 1.5}
+    actions:
+      - {"on": {word: eighty}, do: select, cell: "Setup!C6"}
+      # C6 is percent-formatted (0.0%): Excel adds the "%" as you type, so type the bare number
+      - {"on": {word: here}, do: type, text: "75", enter: true}
+    expect: {"Setup!C6": 0.75}
+
+  - id: setup-period
+    narration: >-
+      Below that is the selected period, December twenty twenty-six. Change it once and every
+      card on the Dashboard moves to that month.
+    caption: {text: "One cell picks the Dashboard month", "on": {word: card}}
+    camera: {focus: "Setup!B10:D13", zoom: 1.5}
+    actions:
+      - {"on": {word: selected}, do: move, cell: "Setup!C13"}
+
+  # ---- Monthly Data -----------------------------------------------------------------------
+  - id: monthly-data
+    narration: >-
+      Step two is Monthly Data, one row per month. The yellow cells are inputs: new and
+      churned customers, then new, expansion, contraction and churned MRR, and sales and
+      marketing spend.
+    caption: {text: "One row per month, yellow cells are inputs", "on": {word: yellow}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Monthly}, do: tab, sheet: Monthly Data}
+
+  - id: monthly-chain
+    narration: >-
+      Beginning customers and beginning MRR fill in from the month before, so nothing gets
+      carried forward by hand. January starts with eighty customers and forty-one thousand
+      dollars of MRR, ends at forty-five thousand, eight hundred, and that's where February
+      begins.
+    caption: {text: "Each month starts where the last one ended", "on": {word: fill}}
+    camera: {focus: "Monthly Data!B4:L7", zoom: 1.3}
+    actions:
+      - {"on": {word: January}, do: move, cell: "Monthly Data!G5"}
+      - {"on": {word: ends}, do: move, cell: "Monthly Data!L5"}
+      - {"on": {word: February}, do: move, cell: "Monthly Data!G6"}
+    expect: {"Monthly Data!C5": 80.0, "Monthly Data!G5": 41000.0, "Monthly Data!L5": 45800.0,
+             "Monthly Data!G6": 45800.0}
+
+  - id: monthly-typed
+    narration: >-
+      December is the last month of sample data. Say one of the seven customers we counted as
+      lost in December renewed after all, an account paying a thousand dollars a month. I
+      change churned customers to six, here, and churned MRR from twenty-five hundred to
+      fifteen hundred, over here.
+    caption: {text: "One lost account renewed", "on": {word: renewed}}
+    camera: {focus: "Monthly Data!D13:L16", zoom: 1.3}
+    actions:
+      - {"on": {word: change}, do: select, cell: "Monthly Data!E16"}
+      - {"on": {word: here, nth: 1}, do: type, text: "6", enter: true}
+      - {"on": {word: from}, do: select, cell: "Monthly Data!K16"}
+      - {"on": {word: here, nth: 2}, do: type, text: "1500", enter: true}
+    expect: {"Monthly Data!E16": 6.0, "Monthly Data!K16": 1500.0}
+
+  - id: monthly-ending
+    narration: >-
+      December now ends with one hundred seventy-one customers and one hundred sixteen
+      thousand, four hundred dollars of MRR.
+    caption: {text: "Ending balances update", "on": {word: ends}}
+    camera: {focus: "Monthly Data!D13:L16", zoom: 1.3}
+    actions:
+      - {"on": {word: customers}, do: move, cell: "Monthly Data!F16"}
+      - {"on": {word: MRR}, do: move, cell: "Monthly Data!L16"}
+    expect: {"Monthly Data!F16": 171.0, "Monthly Data!L16": 116400.0}
+
+  # ---- Metrics ----------------------------------------------------------------------------
+  - id: metrics
+    narration: >-
+      Metrics is every calculated number in one table, one row per month. It's all formulas,
+      so there's nothing to enter here.
+    caption: {text: "Every metric, every month", "on": {word: table}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Metrics}, do: tab, sheet: Metrics}
+
+  - id: metrics-mrr
+    narration: >-
+      For December, ending MRR is one hundred sixteen thousand, four hundred. ARR is twelve
+      times that, one million, three hundred ninety-six thousand, eight hundred. Net new MRR
+      is nine thousand, six hundred.
+    caption: {text: "MRR, ARR and net new MRR", "on": {word: ARR}}
+    camera: {focus: "Metrics!B13:E16", zoom: 1.5}
+    actions:
+      - {"on": {word: ending}, do: move, cell: "Metrics!C16"}
+      - {"on": {word: ARR}, do: move, cell: "Metrics!D16"}
+      - {"on": {word: Net}, do: move, cell: "Metrics!E16"}
+    expect: {"Metrics!C16": 116400.0, "Metrics!D16": 1396800.0, "Metrics!E16": 9600.0}
+
+  - id: metrics-retention
+    narration: >-
+      Gross churn in this workbook is churned MRR over beginning MRR. With that account
+      renewed, December's comes to one point four zero percent. Net revenue retention is one
+      hundred one point five percent for the month, and one hundred nineteen point five four
+      percent annualized.
+    caption: {text: "Churn and net revenue retention", "on": {word: retention}}
+    camera: {focus: "Metrics!E13:H16", zoom: 1.5}
+    actions:
+      - {"on": {word: December's}, do: move, cell: "Metrics!F16"}
+      - {"on": {word: month}, do: move, cell: "Metrics!G16"}
+      - {"on": {word: annualized}, do: move, cell: "Metrics!H16"}
+    expect: {"Metrics!F16": 0.0140449438202247, "Metrics!G16": 1.01498127340824,
+             "Metrics!H16": 1.19535349069448}
+
+  - id: metrics-unit
+    narration: >-
+      Then the unit economics. Average revenue per account is six hundred eighty-one dollars.
+      Customer acquisition cost, sales and marketing spend over new customers, is two thousand,
+      three hundred seventy-five.
+    caption: {text: "Revenue per account and CAC", "on": {word: unit}}
+    camera: {focus: "Metrics!I13:M16", zoom: 1.5}
+    actions:
+      - {"on": {word: Average}, do: move, cell: "Metrics!I16"}
+      - {"on": {word: Customer}, do: move, cell: "Metrics!J16"}
+    expect: {"Metrics!I16": 680.701754385965, "Metrics!J16": 2375.0}
+
+  - id: metrics-ltv
+    narration: >-
+      Lifetime value uses the seventy-five percent margin from Setup, and comes to thirty-six
+      thousand, three hundred forty-nine dollars. That's an LTV to CAC ratio of fifteen point
+      three, and a CAC payback of four point six five months. Every month's lifetime value and
+      payback moved when I changed the margin.
+    caption: {text: "LTV, LTV:CAC and payback", "on": {word: ratio}}
+    camera: {focus: "Metrics!I13:M16", zoom: 1.5}
+    actions:
+      - {"on": {word: comes}, do: move, cell: "Metrics!K16"}
+      - {"on": {word: ratio}, do: move, cell: "Metrics!L16"}
+      - {"on": {word: payback, nth: 1}, do: move, cell: "Metrics!M16"}
+      - {"on": {word: Every}, do: select, range: "Metrics!K5:M16"}
+    expect: {"Setup!C6": 0.75, "Metrics!K16": 36349.4736842105, "Metrics!L16": 15.3050415512465,
+             "Metrics!M16": 4.6520618556701}
+
+  # ---- Dashboard --------------------------------------------------------------------------
+  - id: dashboard
+    narration: >-
+      Step three is the Dashboard. It shows the selected period up top, December twenty
+      twenty-six, and every card reads from that month.
+    caption: {text: "The selected month on one page", "on": {word: card}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Dashboard}, do: tab, sheet: Dashboard}
+
+  - id: dashboard-cards
+    narration: >-
+      The top row is MRR, ARR and net new MRR, the same December numbers from Metrics. Under
+      that, annualized net revenue retention of one hundred nineteen point five percent, gross
+      churn of one point four zero percent, and LTV to CAC of fifteen point three times.
+    caption: {text: "MRR, ARR, retention, churn, LTV:CAC", "on": {word: top}}
+    camera: {focus: "Dashboard!B5:L9", zoom: 1.3}
+    actions:
+      - {"on": {word: top}, do: move, cell: "Dashboard!B5"}
+      - {"on": {word: Under}, do: move, cell: "Dashboard!B8"}
+      - {"on": {word: gross}, do: move, cell: "Dashboard!F8"}
+      - {"on": {word: times}, do: move, cell: "Dashboard!J8"}
+    expect: {"Dashboard!B5": 116400.0, "Dashboard!F5": 1396800.0, "Dashboard!J5": 9600.0,
+             "Dashboard!B8": 1.19535349069448, "Dashboard!F8": 0.0140449438202247,
+             "Dashboard!J8": 15.3050415512465}
+
+  - id: dashboard-magic
+    narration: >-
+      The magic number is only in the full version. It weighs the last quarter's growth in
+      recurring revenue against sales and marketing spend in the quarter before. December's is
+      one point zero two.
+    caption: {text: "Magic Number: growth per dollar of S&M", "on": {word: magic}}
+    camera: {focus: "Dashboard!E11:I12", zoom: 1.6}
+    actions:
+      - {"on": {word: magic}, do: move, cell: "Dashboard!F11"}
+    expect: {"Dashboard!F11": 1.01739130434783}
+
+  - id: dashboard-trend
+    narration: >-
+      Below the cards is the trend table, one row per month, ready to screenshot into a board
+      deck or chart. December's row carries the same numbers as the cards.
+    caption: {text: "The trend table, month by month", "on": {word: trend}}
+    camera: {focus: "Dashboard!B15:K27", zoom: 1.1}
+    actions:
+      - {"on": {word: Below}, do: scroll, to: "Dashboard!A14"}
+      - {"on": {word: December's}, do: select, range: "Dashboard!B27:K27"}
+    expect: {"Dashboard!C27": 116400.0, "Dashboard!D27": 1396800.0, "Dashboard!E27": 9600.0,
+             "Dashboard!F27": 0.0140449438202247, "Dashboard!G27": 1.19535349069448,
+             "Dashboard!H27": 680.701754385965, "Dashboard!I27": 2375.0,
+             "Dashboard!J27": 15.3050415512465, "Dashboard!K27": 1.01739130434783}
+
+  # ---- Instructions (back to the reference notes) -----------------------------------------
+  - id: instructions-notes
+    narration: >-
+      Back on Instructions, the field reference explains every input, and the notes spell out
+      each formula and the usual rules of thumb: net revenue retention above one hundred
+      percent, gross churn under five, LTV to CAC above three, payback under eighteen months,
+      and a magic number above point seven five. December's sample clears all five.
+    caption: {text: "Formulas and rules of thumb", "on": {word: formula}}
+    camera: {focus: "Instructions!B31:H37", zoom: 1.3}
+    actions:
+      - {"on": {word: Instructions}, do: tab, sheet: Instructions}
+      - {"on": {word: field}, do: scroll, to: "Instructions!A20"}
+      - {"on": {word: thumb}, do: move, cell: "Instructions!B37"}
+    expect:
+      "Instructions!B37": "Good benchmarks: NRR > 100%, Gross Churn < 5%, LTV:CAC > 3x, CAC Payback < 18 months, Magic Number > 0.75"
+
+  - id: close
+    narration: >-
+      That's the workbook. There's also a free six-month version with the same Setup, Monthly
+      Data and Metrics tabs, so you can try it on your own numbers first. Both are at
+      kdeskaccounting.com.
+    caption: {text: "Try the free six-month version first", "on": {word: free}}
+    camera: {focus: window}

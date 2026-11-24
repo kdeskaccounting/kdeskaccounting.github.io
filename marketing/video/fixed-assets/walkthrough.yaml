@@ -1,0 +1,313 @@
+# Fixed Asset Rollforward Workbook v1.0 - premium walkthrough (Stephen's voice, real Excel).
+# Schema: .superpowers/sdd/2026-11-23-premium-walkthroughs/context.md; validated by
+# scripts/video/walkthrough/spec.py. The tour follows the product page
+# (content/templates/fixed-assets/index.md). Every `expect:` value was predicted from a
+# LibreOffice recalculation of a temp copy with the same typed inputs, applied in order;
+# `rehearse` reads the real values back from Excel into frozen.json, and Stephen approves
+# those at G2.
+# Typed inputs persist for the rest of the tour: Setup materiality 10,000 and GL preset
+# NetSuite (from setup-materiality / setup-gl on), then 2,500 units for the CNC mill in
+# December 2026 on Schedule!P611 (from schedule-units on). Reporting period stays 2026-12-31.
+# Every sheet is protected; all typed cells are unlocked inputs (yellow), and the protection
+# allows selecting locked cells.
+slug: fixed-assets
+product: Fixed Asset Register and Depreciation Schedule Workbook
+source: ~/wt/kdesk-walkthroughs/scripts/video/build/walkthrough/sources/fixed-asset-rollforward-v1.xlsx
+source_md5: 18eaf943f60ab4b2f0d72d7ce95ffbd1     # the file Gumroad serves (cells identical to dist 31604c83...)
+workbook_name: Fixed Asset Rollforward Workbook.xlsx
+window: {width: 1440, height: 860, zoom: 125}     # R17: Excel clamps the height to 860
+voice_name: "Stephen – Park Detective"
+tts: {provider: elevenlabs, model: eleven_v4}     # Stephen 2026-11-24: v4, the model his clone was trained on
+end_card: {price_from_gumroad: fixed-asset-rollforward, url: kdeskaccounting.com/templates/fixed-assets}
+
+beats:
+  # ---- README (the workbook opens on this tab) --------------------------------------------
+  - id: intro
+    narration: >-
+      This is my fixed asset rollforward workbook: up to fifty assets, a hundred and twenty
+      months of depreciation each, in plain Excel with no macros. The README lists the steps,
+      and I'll follow them with the sample assets in the file.
+    caption: {text: "Fifty assets, plain Excel, no macros", "on": {word: fifty}}
+    camera: {focus: "README!B5:B10", zoom: 1.3}
+    actions:
+      - {"on": {word: steps}, do: move, cell: "README!B5"}
+
+  # ---- Setup ------------------------------------------------------------------------------
+  - id: setup
+    narration: >-
+      Setup comes first: the company name, the fiscal year start, and the reporting period,
+      December thirty-first, twenty twenty-six. Every other tab reads from these cells.
+    caption: {text: "One reporting period drives every tab", "on": {word: reporting}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Setup}, do: tab, sheet: Setup}
+      - {"on": {word: December}, do: move, cell: "Setup!B4"}
+
+  - id: setup-materiality
+    narration: >-
+      This cell is performance materiality, fifty thousand dollars. Any asset with a net book
+      value above it gets flagged as significant on the register. I'll lower it to ten
+      thousand.
+    caption: {text: "Materiality flags significant assets", "on": {word: flagged}}
+    camera: {focus: "Setup!A2:C11", zoom: 1.5}
+    actions:
+      - {"on": {word: cell}, do: select, cell: "Setup!B5"}
+      # B5 is #,##0.00: type the bare number
+      - {"on": {word: lower}, do: type, text: "10000", enter: true}
+    expect: {"Setup!B5": 10000.0}
+
+  - id: setup-gl
+    narration: >-
+      Further down is the GL system for the journal entries. It's set to Generic, and I'll
+      change it to NetSuite.
+    caption: {text: "Pick your GL system", "on": {word: system}}
+    camera: {focus: "Setup!A2:C11", zoom: 1.5}
+    actions:
+      - {"on": {word: Generic}, do: select, cell: "Setup!B11"}
+      # B11 has a list validation; typing a valid list value is allowed (no dropdown opened)
+      - {"on": {word: change}, do: type, text: "NetSuite", enter: true}
+    expect: {"Setup!B11": "NetSuite"}
+
+  - id: setup-policy
+    narration: >-
+      Below are the account codes and the policy table: computer equipment over thirty-six
+      months, furniture over eighty-four. At the bottom, January is a closed period, so its
+      rows are locked.
+    caption: {text: "Policy defaults and closed periods", "on": {word: policy}}
+    camera: {focus: "Setup!A25:D36", zoom: 1.3}
+    actions:
+      - {"on": {word: Below}, do: scroll, to: "Setup!A24"}
+      - {"on": {word: computer}, do: move, cell: "Setup!B27"}
+      - {"on": {word: January}, do: move, cell: "Setup!A36"}
+    expect: {"Setup!B27": 36.0, "Setup!B28": 84.0}
+
+  # ---- Asset Register ---------------------------------------------------------------------
+  - id: register
+    narration: >-
+      The Asset Register has one row per asset. The six gray rows are samples: a laptop, a
+      conference table, an office buildout, a server rack, a delivery van and a CNC mill. Each
+      one carries its vendor, invoice, purchase order and approver.
+    caption: {text: "One row per asset, with its paperwork", "on": {word: vendor}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Asset, nth: 1}, do: tab, sheet: Asset Register}
+      - {"on": {word: vendor}, do: move, cell: "Asset Register!E2"}
+
+  - id: register-inputs
+    narration: >-
+      Further right are the inputs that drive the math: in-service date, cost, salvage, useful
+      life and method. The laptop cost two thousand, five hundred ninety-nine dollars, over
+      thirty-six months, straight-line. The server rack uses double-declining balance, and the
+      mill uses units of production.
+    caption: {text: "Four methods, chosen per asset", "on": {word: method}}
+    camera: {focus: "Asset Register!K1:O7", zoom: 1.4}
+    actions:
+      - {"on": {word: Further}, do: scroll, to: "Asset Register!K2"}
+      - {"on": {word: laptop}, do: move, cell: "Asset Register!L2"}
+      - {"on": {word: rack}, do: move, cell: "Asset Register!O5"}
+      - {"on": {word: mill}, do: move, cell: "Asset Register!O7"}
+    expect: {"Asset Register!L2": 2599.0, "Asset Register!N2": 36.0, "Asset Register!O2": "Straight-Line",
+             "Asset Register!O5": "DDB", "Asset Register!O7": "UoP"}
+
+  - id: register-flags
+    narration: >-
+      At the far right, with materiality at ten thousand, the server rack, at fourteen
+      thousand, one hundred ninety-two dollars, is now flagged significant. The next column
+      checks each asset against the policy table, and the rack reads N because of its method.
+    caption: {text: "Significant and off-policy assets flagged", "on": {word: significant}}
+    camera: {focus: "Asset Register!AB1:AE7", zoom: 1.4}
+    actions:
+      - {"on": {word: far}, do: scroll, to: "Asset Register!AA2"}
+      - {"on": {word: server}, do: move, cell: "Asset Register!AB5"}
+      - {"on": {word: significant}, do: move, cell: "Asset Register!AD5"}
+      - {"on": {word: policy}, do: move, cell: "Asset Register!AE5"}
+    expect: {"Asset Register!AB5": 14192.27, "Asset Register!AD5": "SIGNIFICANT",
+             "Asset Register!AD4": "SIGNIFICANT", "Asset Register!AD7": "SIGNIFICANT",
+             "Asset Register!AE5": "N"}
+
+  # ---- Schedule ---------------------------------------------------------------------------
+  - id: schedule
+    narration: >-
+      The Schedule has one row per asset per month, a hundred and twenty months deep:
+      beginning net book value, depreciation, accumulated depreciation and ending net book
+      value. The laptop takes seventy-two dollars and nineteen cents a month. January is gray
+      because it's closed.
+    caption: {text: "Every asset, every month", "on": {word: month, nth: 1}}
+    camera: {focus: "Schedule!A1:J13", zoom: 1.2}
+    actions:
+      - {"on": {word: Schedule}, do: tab, sheet: Schedule}
+      - {"on": {word: laptop}, do: move, cell: "Schedule!H2"}
+      - {"on": {word: gray}, do: move, cell: "Schedule!N2"}
+    expect: {"Schedule!H2": 72.19, "Schedule!J2": 2526.81, "Schedule!N2": "LOCKED"}
+
+  - id: schedule-ddb
+    narration: >-
+      The server rack on double-declining starts at four hundred forty dollars and forty-eight
+      cents, and each month is a little lower. It switches to straight-line on its own when
+      that gives the larger charge.
+    caption: {text: "Double-declining, with the switch built in", "on": {word: switches}}
+    camera: {focus: "Schedule!A362:J368", zoom: 1.4}
+    actions:
+      - {"on": {word: server}, do: scroll, to: "Schedule!D355"}
+      - {"on": {word: starts}, do: move, cell: "Schedule!H362"}
+      - {"on": {word: lower}, do: move, cell: "Schedule!H363"}
+    expect: {"Schedule!A362": "FA-0004", "Schedule!H362": 440.48, "Schedule!H363": 429.99}
+
+  - id: schedule-units
+    narration: >-
+      The CNC mill depreciates by units produced, and this yellow column is where they go.
+      It's blank, so the mill has no depreciation yet. Say it ran twenty-five hundred units in
+      December. I'll enter that here. At eighty cents a unit, December comes to two thousand
+      dollars.
+    caption: {text: "Units of production: enter units, get depreciation", "on": {word: units, nth: 1}}
+    camera: {focus: "Schedule!H600:P612", zoom: 1.3}
+    actions:
+      - {"on": {word: CNC}, do: scroll, to: "Schedule!H598"}
+      - {"on": {word: blank}, do: move, cell: "Schedule!P605"}
+      - {"on": {word: ran}, do: select, cell: "Schedule!P611"}
+      # P611 is #,##0 (FA-0006, period 2026-12-31): type the bare number
+      - {"on": {word: here}, do: type, text: "2500", enter: true}
+      - {"on": {word: comes}, do: move, cell: "Schedule!H611"}
+    expect: {"Schedule!A611": "FA-0006", "Schedule!P611": 2500.0, "Schedule!H611": 2000.0,
+             "Schedule!J611": 85000.0}
+
+  # ---- JE Generator -----------------------------------------------------------------------
+  - id: je
+    narration: >-
+      The journal entry generator builds the entries for the reporting period: one
+      depreciation debit for each category, and one credit to accumulated depreciation.
+    caption: {text: "Entries for the reporting period", "on": {word: entries}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: journal}, do: tab, sheet: JE Generator}
+
+  - id: je-amounts
+    narration: >-
+      Machinery is two thousand, three hundred forty-six dollars and fifteen cents for
+      December, and that includes the mill. The credit is three thousand, eight hundred
+      eighty-five dollars and one cent. Below are blocks for assets placed in service and for
+      disposals.
+    caption: {text: "Depreciation by category", "on": {word: Machinery}}
+    camera: {focus: "JE Generator!A4:F11", zoom: 1.3}
+    actions:
+      - {"on": {word: Machinery}, do: move, cell: "JE Generator!D8"}
+      - {"on": {word: credit}, do: move, cell: "JE Generator!E11"}
+      - {"on": {word: Below}, do: move, cell: "JE Generator!B13"}
+    expect: {"JE Generator!D8": 2346.15, "JE Generator!E11": 3885.01}
+
+  - id: je-netsuite
+    narration: >-
+      Over to the right, every line has a reference back to the schedule, and the last three
+      headers now read Subsidiary, Class and Location, because Setup is on NetSuite.
+    caption: {text: "Columns follow your GL system", "on": {word: headers}}
+    camera: {focus: "JE Generator!F4:K11", zoom: 1.3}
+    actions:
+      - {"on": {word: Over}, do: scroll, to: "JE Generator!D5"}
+      - {"on": {word: reference}, do: move, cell: "JE Generator!F5"}
+      - {"on": {word: Subsidiary}, do: move, cell: "JE Generator!I4"}
+    expect: {"JE Generator!F5": "DEPR-2026-12-COM", "JE Generator!I4": "Subsidiary",
+             "JE Generator!J4": "Class", "JE Generator!K4": "Location"}
+
+  # ---- Rollforward ------------------------------------------------------------------------
+  - id: rollforward
+    narration: >-
+      The Rollforward is the balance sheet view by category: cost from opening to closing,
+      then accumulated depreciation, then net book value.
+    caption: {text: "Cost, accumulated depreciation, net book value", "on": {word: category}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Rollforward}, do: tab, sheet: Rollforward}
+
+  - id: rollforward-totals
+    narration: >-
+      This year's additions total two hundred thirty-nine thousand, two hundred ninety-nine
+      dollars. Depreciation for the year is sixty-one thousand, one hundred thirty dollars,
+      with the mill's December charge in it, and closing net book value is one hundred
+      seventy-eight thousand, one hundred sixty-nine dollars.
+    caption: {text: "Totals tie back to the schedule", "on": {word: additions}}
+    camera: {focus: "Rollforward!A3:H12", zoom: 1.2}
+    actions:
+      - {"on": {word: additions}, do: move, cell: "Rollforward!H5"}
+      - {"on": {word: Depreciation}, do: move, cell: "Rollforward!H9"}
+      - {"on": {word: closing}, do: move, cell: "Rollforward!H12"}
+    expect: {"Rollforward!H5": 239299.0, "Rollforward!H9": 61130.24, "Rollforward!H12": 178168.76}
+
+  # ---- Disposal Log -----------------------------------------------------------------------
+  - id: disposal
+    narration: >-
+      The Disposal Log takes one row per disposal: date, type, proceeds, approver, and the
+      evidence, like a bill of sale. The sample sells the van in June twenty twenty-seven,
+      after this period, so it doesn't touch this year's numbers.
+    caption: {text: "Disposals with approval and evidence", "on": {word: evidence}}
+    camera: {focus: "Disposal Log!A1:J2", zoom: 1.3}
+    actions:
+      - {"on": {word: Disposal, nth: 1}, do: tab, sheet: Disposal Log}
+      - {"on": {word: evidence}, do: move, cell: "Disposal Log!H2"}
+      - {"on": {word: June}, do: move, cell: "Disposal Log!B2"}
+    expect: {"Disposal Log!A2": "FA-0005", "Disposal Log!C2": "Sale", "Disposal Log!E2": 32000.0}
+
+  # ---- Change Log -------------------------------------------------------------------------
+  - id: change-log
+    narration: >-
+      The Change Log records each change in estimate under ASC two fifty: old and new value,
+      effective period, reason and approver.
+    caption: {text: "A trail for every change in estimate", "on": {word: estimate}}
+    camera: {focus: "Change Log!A1:H4", zoom: 1.3}
+    actions:
+      - {"on": {word: Change, nth: 1}, do: tab, sheet: Change Log}
+
+  # ---- Reconciliation ---------------------------------------------------------------------
+  - id: reconciliation
+    narration: >-
+      Reconciliation runs five checks. The first compares December's schedule depreciation,
+      three thousand, eight hundred eighty-five dollars and one cent, with the journal entries.
+      All five variances are zero and read ties, with every change I made.
+    caption: {text: "Five checks, all tie", "on": {word: five, nth: 1}}
+    camera: {focus: "Reconciliation!B3:F8", zoom: 1.2}
+    actions:
+      - {"on": {word: Reconciliation}, do: tab, sheet: Reconciliation}
+      - {"on": {word: first}, do: move, cell: "Reconciliation!C4"}
+      - {"on": {word: variances}, do: select, range: "Reconciliation!E4:E8"}
+    expect:
+      "Reconciliation!C4": 3885.01
+      "Reconciliation!D4": 3885.01
+      "Reconciliation!E4": 0.0
+      "Reconciliation!E5": 0.0
+      "Reconciliation!E6": 0.0
+      "Reconciliation!E7": 0.0
+      "Reconciliation!E8": 0.0
+      "Reconciliation!F4": "TIES"
+      "Reconciliation!F5": "TIES"
+      "Reconciliation!F6": "TIES"
+      "Reconciliation!F7": "TIES"
+      "Reconciliation!F8": "TIES"
+
+  - id: reconciliation-diagnostic
+    narration: >-
+      Underneath is a short list of the usual causes when a check doesn't tie, each with a link
+      that jumps to the place to look.
+    caption: {text: "Each likely cause links to the cell", "on": {word: causes}}
+    camera: {focus: "Reconciliation!B11:C17", zoom: 1.3}
+    actions:
+      - {"on": {word: link}, do: move, cell: "Reconciliation!C12"}
+
+  # ---- Audit Confirmation -----------------------------------------------------------------
+  - id: audit-confirmation
+    narration: >-
+      The last tab lists every asset with its cost, accumulated depreciation and net book
+      value at the reporting date, with sign-off lines. The mill now shows two thousand
+      dollars of accumulated depreciation.
+    caption: {text: "The asset list, ready to hand over", "on": {word: lists}}
+    camera: {focus: "Audit Confirmation!A8:I14", zoom: 1.2}
+    actions:
+      - {"on": {word: last}, do: tab, sheet: Audit Confirmation}
+      - {"on": {word: mill}, do: move, cell: "Audit Confirmation!H14"}
+    expect: {"Audit Confirmation!A14": "FA-0006", "Audit Confirmation!H14": 2000.0,
+             "Audit Confirmation!I14": 85000.0}
+
+  - id: close
+    narration: >-
+      That's the workbook. There's also a free five-asset version, so you can check the math
+      on your own assets first. Both are at kdeskaccounting.com.
+    caption: {text: "Try the free five-asset version first", "on": {word: free}}
+    camera: {focus: window}
