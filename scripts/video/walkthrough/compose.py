@@ -441,6 +441,10 @@ def render(rec_mov, segments, keys, captions, spec, out_mp4, *, mask=None, photo
                        video=video, rec_mov=rec_mov, segments=segments, keys=keys,
                        title=title, end=end, n_title=n_title, n_body=n_body, n_end=n_end,
                        n_x=n_x, out_mp4=out_mp4, audio_dir=audio_dir, bed=bed, log=log)
+    except BaseException:
+        if out_mp4.exists():        # a partial (or stale) output never looks like a result
+            out_mp4.unlink()
+        raise
     finally:
         if video.exists():          # the silent intermediate never outlives a run
             video.unlink()

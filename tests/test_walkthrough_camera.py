@@ -172,8 +172,56 @@ def test_no_coincident_keys_random_layouts():
             beats.append({"start": t, "end": t + d, "first_action": ta, "rect": rect,
                           "zoom": rng.uniform(1.2, 2.0)})
             t += d
-        keys = C.plan(beats, *WIN, end_t=t)
+        keys = C.plan(beats, *WIN, end_t=t, warn=lambda m: None)
+        assert C.at(keys, t) == C.wide(*WIN), "not wide at the end of the body"
+        assert keys[-1][0] <= t + 1e-9
         for a, b in zip(keys, keys[1:]):
             assert b[0] > a[0], f"keys share or reverse a time: {a} {b}"
             if b[1:] != a[1:]:
                 assert b[0] - a[0] >= min(C.MIN_IN_S, C.OUT_S) - 1e-9, (a, b)
+
+
+def test_last_beat_zoom_is_wide_by_end():
+    # review repro: beat 0-3 s, action 2.7, end_t 3.0, no padding beat after it
+    beats = [{"start": 0.0, "end": 3.0, "first_action": 2.7, "rect": RECT, "zoom": 1.6}]
+    keys = C.plan(beats, *WIN, end_t=3.0, warn=lambda m: None)
+    assert C.at(keys, 3.0) == C.wide(*WIN)
+    assert keys[-1][0] == 3.0
+    # compressed, not dropped: there is room for MIN_IN_S + OUT_S
+    assert max(k[1] for k in keys) == pytest.approx(1.6)
+    for a, b in zip(keys, keys[1:]):
+        if b[1:] != a[1:]:
+            assert b[0] - a[0] >= C.MIN_IN_S - 1e-9
+
+
+def test_zoom_without_room_is_dropped_with_warning():
+    msgs = []
+    beats = [{"start": 0.0, "end": 1.0, "first_action": 0.9, "rect": RECT, "zoom": 1.6}]
+    keys = C.plan(beats, *WIN, end_t=1.0, warn=msgs.append)
+    assert all(k[1:] == C.wide(*WIN) for k in keys)
+    assert msgs and "dropped" in msgs[0]
+
+
+def test_held_zoom_samples_rect_at_actual_arrival(tmp_path):
+    # beat 1's zoom is held into beat 2, so beat 2's zoom lands later than ta + FOCUS_BY_S
+    (tmp_path / "durations.json").write_text(json.dumps({"0": 3.0, "1": 6.0}))
+    (tmp_path / "scene_00.words.json").write_text(json.dumps(
+        [{"text": "late", "start": 2.7, "end": 2.9}]))
+    (tmp_path / "scene_01.words.json").write_text(json.dumps(
+        [{"text": "now", "start": 0.0, "end": 0.2}]))
+    spec = {"beats": [
+        {"id": "a", "narration": "late", "camera": {"focus": "A1", "zoom": 1.5},
+         "actions": [{"on": {"word": "late"}, "do": "select", "cell": "A1"}]},
+        {"id": "b", "narration": "now", "camera": {"focus": "B2", "zoom": 1.5},
+         "actions": [{"on": {"word": "now"}, "do": "select", "cell": "B2"}]}]}
+    # beat b: ta = 3.0, nominal arrival 3.6; actual: a's out ends at 3.3 + 0.8 = 4.1,
+    # so b moves at 4.1 and lands at 4.6. The rect changes at 4.0.
+    rects = {"window": {"width": 2880, "height": 1800},
+             "refs": {"A1": [{"from_t": 0.0, "rect": [100, 100, 100, 50]}],
+                      "B2": [{"from_t": 0.0, "rect": [200, 200, 100, 50]},
+                             {"from_t": 4.0, "rect": [2000, 1200, 100, 50]}]}}
+    keys = C.keyframes(spec, str(tmp_path), rects)
+    arrive = 4.1 + C.MIN_IN_S
+    s, cx, cy = C.at(keys, arrive)
+    assert s == pytest.approx(1.5)
+    assert (cx, cy) == pytest.approx(C.clamp_centre(1.5, 2050, 1225, 2880, 1800)[1:])

@@ -366,7 +366,8 @@ def test_video_intermediate_removed_on_mux_failure(tmp_path, monkeypatch):
     mov = tmp_path / "capture.mov"
     _synthetic_mov(mov, seconds=0.5)
 
-    def boom(*a, **k):
+    def boom(video, out_mp4, *a, **k):
+        out_mp4.write_bytes(b"partial")          # ffmpeg got as far as creating it
         raise audio.AudioError("mux failed")
     monkeypatch.setattr(audio, "mux", boom)
     segs = retime.plan([], duration=0.5)
@@ -375,6 +376,7 @@ def test_video_intermediate_removed_on_mux_failure(tmp_path, monkeypatch):
                        tmp_path / "o.mp4", photo=None, duration=0.3, workers=0,
                        log=lambda *_: None)
     assert not (tmp_path / "o.video.mp4").exists()
+    assert not (tmp_path / "o.mp4").exists()
 
 
 @needs_ffmpeg

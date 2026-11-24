@@ -25,6 +25,7 @@ Stdlib only.
 """
 import bisect
 import math
+import sys
 
 FRAME_W, FRAME_H = 1920, 1080
 # The approved still (docs/superpowers/specs/assets/2026-11-23-walkthrough-frame-b.png):
@@ -96,14 +97,23 @@ def at(keys, t):
     return float(scale), float(x0 + (x1 - x0) * e), float(y0 + (y1 - y0) * e)
 
 
-def plan(beats, win_w, win_h, end_t=None):
-    """beats: [{start, end, first_action (t or None), rect ((x,y,w,h) window px or None),
-    zoom}]. Returns sorted keys [(t, scale, cx, cy)].
+def plan(beats, win_w, win_h, end_t=None, warn=None):
+    """beats: [{start, end, first_action (t or None), rect, zoom}]. `rect` is (x,y,w,h) in
+    window px, None (stay wide), or a callable arrive_t -> rect, so the rect is the one in
+    force when the zoom actually lands. Returns sorted keys [(t, scale, cx, cy)].
 
     Every transition takes at least MIN_IN_S (in) or OUT_S (out), and no two keys share a
     time with different values, so the camera never snaps. When a beat's zoom arrives too
     close to the beat's end to ease out before it, the zoom is held into the next beat and
-    eases out there (that beat starts slightly late on wide, never with a jump)."""
+    eases out there (that beat starts slightly late on wide, never with a jump).
+
+    With end_t the camera is exactly wide at end_t (the end card crossfades from a still
+    wide shot): a zoom that cannot finish by then is compressed (moving in earlier, within
+    its beat, at MIN_IN_S) so it lands by end_t - OUT_S and is wide again at end_t; when
+    even MIN_IN_S + OUT_S does not fit after the beat starts, it is dropped with a warning."""
+    if warn is None:
+        def warn(msg):
+            print(f"camera: {msg}", file=sys.stderr)
     w = wide(win_w, win_h)
     keys = [(0.0,) + w]
 
@@ -126,15 +136,28 @@ def plan(beats, win_w, win_h, end_t=None):
         rect = b.get("rect")
         if rect is None:
             continue
-        x, y, rw, rh = (float(v) for v in rect)
-        focus = clamp_centre(float(b.get("zoom") or DEFAULT_ZOOM), x + rw / 2.0, y + rh / 2.0,
-                             win_w, win_h)
         ta = b.get("first_action")
         ta = start if ta is None else float(ta)
         move = max(start, ta - IN_LEAD_S, keys[-1][0])
         arrive = max(ta + FOCUS_BY_S, move + MIN_IN_S)
         out_start = max(arrive, end - OUT_S)
         out_end = out_start + OUT_S
+        if end_t is not None and out_end > end_t + 1e-9:
+            earliest = max(start, keys[-1][0])
+            if earliest + MIN_IN_S + OUT_S <= end_t + 1e-9:
+                # compress: start the move earlier if need be, land by end_t - OUT_S
+                out_start, out_end = end_t - OUT_S, float(end_t)
+                arrive = min(arrive, out_start)
+                move = min(move, arrive - MIN_IN_S)
+            else:
+                warn(f"zoom for the beat at {start:.2f}s dropped: no room to ease in and back "
+                     f"out by the end ({end_t:.2f}s)")
+                continue
+        if callable(rect):
+            rect = rect(arrive)
+        x, y, rw, rh = (float(v) for v in rect)
+        focus = clamp_centre(float(b.get("zoom") or DEFAULT_ZOOM), x + rw / 2.0, y + rh / 2.0,
+                             win_w, win_h)
         add(move, w)
         add(arrive, focus)
         add(out_start, focus)
@@ -181,14 +204,16 @@ def beats_for(spec, bounds, events, rects, segments=None):
         b = {"start": start, "end": end, "first_action": first.get(beat["id"]),
              "zoom": cam.get("zoom") or DEFAULT_ZOOM, "rect": None}
         if focus and focus != "window":
-            ta = start if b["first_action"] is None else b["first_action"]
-            t_focus = ta + FOCUS_BY_S
-            src = retime.src_time(segments, t_focus) if segments else t_focus
-            rect = rect_at(refs.get(focus), src)
-            if rect is None:
+            entries = refs.get(focus)
+            if not entries:
                 raise CameraError(f"beat {beat['id']!r}: no rect measured for camera focus "
                                   f"{focus!r}")
-            b["rect"] = rect
+
+            def lookup(t_arrive, entries=entries):
+                # the rect in force at the SOURCE time shown when the zoom actually lands
+                src = retime.src_time(segments, t_arrive) if segments else t_arrive
+                return rect_at(entries, src)
+            b["rect"] = lookup
         out.append(b)
     return out
 
