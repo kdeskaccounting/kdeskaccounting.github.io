@@ -1,0 +1,216 @@
+"""Eased camera: keyframes (t, scale, cx, cy) on the narration timeline, sampled per frame.
+
+`scale` is a zoom multiplier over the wide shot (1.0 = the whole window floating on the
+backdrop, the approved still); (cx, cy) is the point of the captured window, in window
+PIXELS, that sits at the wide shot's anchor (WIDE_CX_FRAC, WIDE_CY_FRAC of the frame).
+compose.py turns that into one affine per frame, so every value here is a float and nothing
+is ever rounded to a whole pixel (the zoompan stair-step the spec forbids).
+
+Per beat (keyframes / plan):
+  - the camera is WIDE at the beat's start;
+  - when the beat has a `camera.focus` ref (not `window`), it eases in to that ref's rect
+    at `camera.zoom` (DEFAULT_ZOOM), starting IN_LEAD_S before the beat's first action
+    (never before the beat starts) and arriving FOCUS_BY_S after it - "within 0.6 s of its
+    first action";
+  - it holds the focus, then eases back to wide over OUT_S, arriving at the beat's end (the
+    next beat's start), so the next beat starts wide.
+Interpolation is smootherstep in time, geometric in scale and linear in centre.
+
+The focus rect comes from rects.json (R15: {ref: [{from_t, rect}]} on the CAPTURE clock):
+the entry in force at the focus keyframe's SOURCE time, mapped through
+retime.src_time(segments, t).
+
+Stdlib only.
+"""
+import bisect
+import math
+
+FRAME_W, FRAME_H = 1920, 1080
+# The approved still (docs/superpowers/specs/assets/2026-11-23-walkthrough-frame-b.png):
+# the window spans 82% of the width and 81.7% of the height, centred at x 0.50, y 0.469.
+WIDE_W_FRAC = 0.82
+WIDE_H_FRAC = 0.817
+WIDE_CX_FRAC = 0.50
+WIDE_CY_FRAC = 0.469
+
+DEFAULT_ZOOM = 1.6
+IN_LEAD_S = 0.4      # the move in starts this long before the beat's first action
+FOCUS_BY_S = 0.6     # ... and arrives this long after it
+OUT_S = 0.8          # ease back to wide, ending at the beat's end
+
+
+class CameraError(ValueError):
+    pass
+
+
+def anchor():
+    return FRAME_W * WIDE_CX_FRAC, FRAME_H * WIDE_CY_FRAC
+
+
+def base_scale(win_w, win_h):
+    """Output pixels per window pixel in the wide shot."""
+    return min(FRAME_W * WIDE_W_FRAC / float(win_w), FRAME_H * WIDE_H_FRAC / float(win_h))
+
+
+def wide(win_w, win_h):
+    return (1.0, win_w / 2.0, win_h / 2.0)
+
+
+def clamp_centre(scale, cx, cy, win_w, win_h):
+    """Keep a zoomed shot inside the window where the window is larger than the frame, so a
+    focus near an edge never pulls the backdrop into view; centre it on an axis that fits."""
+    s = base_scale(win_w, win_h) * scale
+    ax, ay = anchor()
+    out = []
+    for c, ext, a, frame in ((cx, win_w, ax, FRAME_W), (cy, win_h, ay, FRAME_H)):
+        lo, hi = a / s, ext - (frame - a) / s
+        if ext * s <= frame or lo > hi:
+            c = ext / 2.0 if ext * s <= frame else (lo + hi) / 2.0
+        else:
+            c = min(max(c, lo), hi)
+        out.append(float(c))
+    return float(scale), out[0], out[1]
+
+
+def smootherstep(u):
+    u = 0.0 if u <= 0 else 1.0 if u >= 1 else u
+    return u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
+
+
+def at(keys, t):
+    """(scale, cx, cy) at time t: smootherstep between neighbouring keys, floats."""
+    if not keys:
+        raise CameraError("no keyframes")
+    if t <= keys[0][0]:
+        return tuple(float(v) for v in keys[0][1:])
+    if t >= keys[-1][0]:
+        return tuple(float(v) for v in keys[-1][1:])
+    i = bisect.bisect_right([k[0] for k in keys], t) - 1
+    (t0, s0, x0, y0), (t1, s1, x1, y1) = keys[i], keys[i + 1]
+    if t1 - t0 <= 1e-12:
+        return float(s1), float(x1), float(y1)
+    e = smootherstep((t - t0) / (t1 - t0))
+    scale = s0 * (s1 / s0) ** e if s0 > 0 and s1 > 0 else s0 + (s1 - s0) * e
+    return float(scale), float(x0 + (x1 - x0) * e), float(y0 + (y1 - y0) * e)
+
+
+def plan(beats, win_w, win_h, end_t=None):
+    """beats: [{start, end, first_action (t or None), rect ((x,y,w,h) window px or None),
+    zoom}]. Returns sorted keys [(t, scale, cx, cy)]."""
+    w = wide(win_w, win_h)
+    keys = [(0.0,) + w]
+    for b in beats:
+        start, end = float(b["start"]), float(b["end"])
+        keys.append((start,) + w)
+        rect = b.get("rect")
+        if rect is None:
+            continue
+        x, y, rw, rh = (float(v) for v in rect)
+        focus = clamp_centre(float(b.get("zoom") or DEFAULT_ZOOM), x + rw / 2.0, y + rh / 2.0,
+                             win_w, win_h)
+        ta = b.get("first_action")
+        ta = start if ta is None else float(ta)
+        move = max(start, ta - IN_LEAD_S)
+        arrive = max(move, ta + FOCUS_BY_S)
+        out_end = max(end, arrive)
+        out_start = max(arrive, out_end - OUT_S)
+        keys += [(move,) + w, (arrive,) + focus, (out_start,) + focus, (out_end,) + w]
+    last = keys[-1][0]
+    if end_t is not None and end_t > last:
+        keys.append((float(end_t),) + w)
+    # Monotonic times (a late action can push a move past the next beat's start): never
+    # reorder, only hold. Then drop exact duplicates.
+    out = []
+    for k in keys:
+        t = max(k[0], out[-1][0]) if out else k[0]
+        k = (float(t),) + tuple(float(v) for v in k[1:])
+        if out and out[-1] == k:
+            continue
+        out.append(k)
+    return out
+
+
+def rect_at(entries, src_t):
+    """The rect in force at source time src_t. `entries` is a rect (x,y,w,h) or R15's
+    [{from_t, rect}] list (the latest from_t <= src_t; the first one before it)."""
+    if not entries:
+        return None
+    if isinstance(entries[0], dict):
+        chosen = entries[0]
+        for e in sorted(entries, key=lambda e: float(e["from_t"])):
+            if float(e["from_t"]) <= src_t + 1e-9:
+                chosen = e
+        return tuple(float(v) for v in chosen["rect"])
+    return tuple(float(v) for v in entries)
+
+
+def _window_size(rects, window):
+    if window is not None:
+        return float(window[0]), float(window[1])
+    win = (rects or {}).get("window") or {}
+    if win.get("width") and win.get("height"):
+        return float(win["width"]), float(win["height"])
+    raise CameraError("window pixel size unknown: pass window=(w, h) or rects.json's window")
+
+
+def beats_for(spec, bounds, events, rects, segments=None):
+    """camera.plan's beat list from a spec, beat bounds, timeline events and rects."""
+    from . import retime
+    refs = rects.get("refs", rects) if isinstance(rects, dict) else {}
+    first = {}
+    for ev in events:
+        first.setdefault(ev["beat"], float(ev["t"]))
+    out = []
+    for (start, end), beat in zip(bounds, spec["beats"]):
+        cam = beat.get("camera") or {}
+        focus = cam.get("focus")
+        b = {"start": start, "end": end, "first_action": first.get(beat["id"]),
+             "zoom": cam.get("zoom") or DEFAULT_ZOOM, "rect": None}
+        if focus and focus != "window":
+            ta = start if b["first_action"] is None else b["first_action"]
+            t_focus = ta + FOCUS_BY_S
+            src = retime.src_time(segments, t_focus) if segments else t_focus
+            rect = rect_at(refs.get(focus), src)
+            if rect is None:
+                raise CameraError(f"beat {beat['id']!r}: no rect measured for camera focus "
+                                  f"{focus!r}")
+            b["rect"] = rect
+        out.append(b)
+    return out
+
+
+def keyframes(spec, audio_dir, rects, segments=None, window=None):
+    """[(t, scale, cx, cy)] for a spec on its narration timeline. `rects` is rects.json (or
+    {ref: (x,y,w,h)} with window=(w, h)); `segments` (retime.plan) maps each focus keyframe
+    to the source time whose rect is used."""
+    from . import timeline
+    bounds = timeline.beat_bounds(audio_dir)
+    if len(bounds) != len(spec["beats"]):
+        raise CameraError(f"{len(bounds)} narrated scenes but {len(spec['beats'])} beats")
+    events = timeline.build(spec, audio_dir)
+    win_w, win_h = _window_size(rects if isinstance(rects, dict) else None, window)
+    return plan(beats_for(spec, bounds, events, rects, segments), win_w, win_h,
+                end_t=bounds[-1][1] if bounds else None)
+
+
+def affine(cam, win_w, win_h, origin=(0.0, 0.0)):
+    """PIL AFFINE data mapping OUTPUT pixel (x, y) (offset by `origin`) back to window
+    pixels for camera (scale, cx, cy). Floats throughout: sub-pixel motion."""
+    scale, cx, cy = cam
+    s = base_scale(win_w, win_h) * scale
+    ax, ay = anchor()
+    ox, oy = origin
+    inv = 1.0 / s
+    return (inv, 0.0, cx + (ox - ax) * inv, 0.0, inv, cy + (oy - ay) * inv)
+
+
+def window_box(cam, win_w, win_h):
+    """The window's float bounds in output pixels: (x0, y0, x1, y1)."""
+    scale, cx, cy = cam
+    s = base_scale(win_w, win_h) * scale
+    ax, ay = anchor()
+    return (ax - cx * s, ay - cy * s, ax + (win_w - cx) * s, ay + (win_h - cy) * s)
+
+
+def frame_count(seconds, fps=30):
+    return int(math.floor(seconds * fps + 1e-6))

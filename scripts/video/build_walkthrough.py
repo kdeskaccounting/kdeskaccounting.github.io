@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Walkthrough pipeline CLI. Subcommands so far: narrate, say-test, rehearse, record."""
+"""Walkthrough pipeline CLI. Subcommands so far: narrate, say-test, rehearse, record, compose,
+proof."""
 import argparse
 import contextlib
 import json
@@ -211,7 +212,252 @@ def record_stage(spec_path, out_root=None):
     return 0
 
 
-def main(argv=None, record=None, rehearse=None):
+# ---- compose / proof (Task 8) ----------------------------------------------------------------
+
+MASK_PATH = BUILD / "mask.json"
+GUMROAD_ENV = pathlib.Path("~/kdeskaccountingtemplates/.env").expanduser()
+GUMROAD_PRODUCTS = "https://api.gumroad.com/v2/products"
+
+
+class PriceError(RuntimeError):
+    pass
+
+
+def _gumroad_token():
+    tok = os.environ.get("GUMROAD_ACCESS_TOKEN")
+    if tok:
+        return tok
+    if GUMROAD_ENV.exists():
+        for line in GUMROAD_ENV.read_text(encoding="utf-8").splitlines():
+            if line.startswith("GUMROAD_ACCESS_TOKEN="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return None
+
+
+def _get_json(url, params):
+    import urllib.parse
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"{url}?{urllib.parse.urlencode(params)}", timeout=30) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except Exception as e:      # never echo the URL: it carries the token
+        raise PriceError(f"Gumroad request failed: {type(e).__name__}") from None
+
+
+def gumroad_price(permalink, fetch=None, token=None):
+    """The live price of the Gumroad product whose permalink (or id) is `permalink`, as
+    Gumroad formats it (e.g. "$249"). Prices are never stored in the spec."""
+    token = token or _gumroad_token()
+    if not token:
+        raise PriceError("GUMROAD_ACCESS_TOKEN not set (env or ~/kdeskaccountingtemplates/.env)")
+    data = (fetch or _get_json)(GUMROAD_PRODUCTS, {"access_token": token})
+    for p in data.get("products") or []:
+        short = str(p.get("short_url") or "").rstrip("/")
+        if permalink in (p.get("custom_permalink"), p.get("id")) or short.endswith("/" + permalink):
+            if p.get("formatted_price"):
+                return str(p["formatted_price"])
+            cents = int(p["price"])
+            return f"${cents // 100:,}" if cents % 100 == 0 else f"${cents / 100:,.2f}"
+    raise PriceError(f"no Gumroad product with permalink {permalink!r}")
+
+
+def _read_events(path):
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def _segments(record_dir):
+    """retime.plan over a record dir's events.jsonl, covering the whole capture."""
+    from walkthrough import compose, retime
+    events = _read_events(pathlib.Path(record_dir) / "events.jsonl")
+    _, _, dur = compose.probe(pathlib.Path(record_dir) / "capture.mov")
+    last = max((float(e["actual_end"]) for e in events), default=0.0)
+    return retime.plan(events, duration=max(dur, last))
+
+
+def _first_frame(mov):
+    """The capture's first frame as a PIL image (one ffmpeg call)."""
+    import io
+    from PIL import Image
+    png = subprocess.run(["ffmpeg", "-v", "error", "-i", str(mov), "-frames:v", "1",
+                          "-f", "image2pipe", "-vcodec", "png", "-"],
+                         capture_output=True, check=True).stdout
+    return Image.open(io.BytesIO(png)).convert("RGB")
+
+
+def _caption_pngs(spans, out_dir, render=True):
+    from walkthrough import cards
+    out = []
+    for i, (s, e, text) in enumerate(spans):
+        if render:
+            out.append((s, e, cards.caption_png(text, pathlib.Path(out_dir) / f"caption_{i:02d}.png")))
+    return out
+
+
+def _card_pngs(spec, price, out_dir, render=True):
+    if not render:
+        return None, None
+    from walkthrough import cards
+    out_dir = pathlib.Path(out_dir)
+    return (cards.title_png(spec, out_dir / "title.png"),
+            cards.end_png(spec, price, out_dir / "end.png"))
+
+
+def compose_stage(spec_path, out_root=None, fetch_price=None, mask_path=None, cards_on=True):
+    """build/walkthrough/<slug>/{record,audio} -> <slug>.mp4 + <slug>.srt."""
+    from walkthrough import camera, compose, spec as spec_mod, timeline
+    spec = spec_mod.load(spec_path)
+    root = pathlib.Path(out_root or BUILD) / spec["slug"]
+    rec, audio = root / "record", root / "audio"
+    mask_path = pathlib.Path(mask_path or MASK_PATH)
+    if not mask_path.exists():
+        print(f"refusing: {mask_path} missing - run `proof` first (it calibrates the account "
+              "mask)", file=sys.stderr)
+        return 2
+    for need in (rec / "capture.mov", rec / "events.jsonl", rec / "rects.json"):
+        if not need.exists():
+            print(f"refusing: {need} missing - run `record` first", file=sys.stderr)
+            return 2
+    if (rec / "ABORTED").exists():
+        print(f"refusing: {rec} is an aborted capture", file=sys.stderr)
+        return 2
+    price = None
+    if cards_on:
+        try:
+            price = (fetch_price or gumroad_price)(spec["end_card"]["price_from_gumroad"])
+        except (PriceError, KeyError) as e:
+            print(f"refusing: no live price for the end card ({e})", file=sys.stderr)
+            return 2
+    segs = _segments(rec)
+    rects = json.loads((rec / "rects.json").read_text(encoding="utf-8"))
+    keys = camera.keyframes(spec, str(audio), rects, segments=segs)
+    cards_dir = root / "cards"
+    caps = _caption_pngs(timeline.caption_spans(spec, str(audio)), cards_dir, cards_on)
+    title, end = _card_pngs(spec, price, cards_dir, cards_on)
+    out = root / f"{spec['slug']}.mp4"
+    compose.render(str(rec / "capture.mov"), segs, keys, caps, spec, out,
+                   mask=json.loads(mask_path.read_text(encoding="utf-8")),
+                   title_png=title, end_png=end, audio_dir=str(audio), bed=compose.load_bed())
+    srt = compose.write_srt(str(audio), root / f"{spec['slug']}.srt",
+                            offset=compose.TITLE_S if title else 0.0)
+    print(f"wrote {out} and {srt}")
+    return 0
+
+
+# The proof (G1): no narration; a fixed 15 s scripted Excel sequence on a temp copy of the
+# ASC 842 workbook, composited with one camera move in (onto Setup!C11) and back out.
+PROOF_SPEC = {
+    "slug": "proof",
+    "product": "ASC 842 Lease Accounting Workbook",
+    "source": os.path.expanduser("~/kdeskaccountingtemplates/templates/asc842/"
+                                 "ASC_842_Lease_Accounting_Workbook_v2.1.xlsx"),
+    "source_md5": "1853a0181700af2338a61b3e67bae06f",
+    "window": {"width": 1440, "height": 900, "zoom": 125},
+    "end_card": {"price_from_gumroad": "phxigq", "url": "kdeskaccounting.com/templates/asc842"},
+}
+PROOF_END_T = 15.0
+PROOF_FOCUS = "Setup!C11"
+PROOF_ZOOM = 1.6
+PROOF_EVENTS = [
+    # make Setup active first: the workbook may open on another sheet
+    {"t": 1.0, "beat": "lead", "index": 0, "do": "tab", "sheet": "Setup"},
+    {"t": 2.5, "beat": "setup", "index": 0, "do": "select", "cell": PROOF_FOCUS},
+    {"t": 4.0, "beat": "setup", "index": 1, "do": "type", "text": "5.25", "enter": True},
+    {"t": 10.0, "beat": "schedule", "index": 0, "do": "tab", "sheet": "Lease Schedule"},
+]
+PROOF_BEATS = [  # (id, start, end, camera)
+    ("lead", 0.0, 2.0, None),
+    ("setup", 2.0, 9.6, {"focus": PROOF_FOCUS, "zoom": PROOF_ZOOM}),
+    ("schedule", 9.6, PROOF_END_T, None),
+]
+PROOF_CAPTION = (2.5, 9.6, "One rate drives every lease")
+
+
+def _proof_spec(spec_path=None):
+    if not spec_path:
+        return dict(PROOF_SPEC)
+    from walkthrough import spec as spec_mod
+    s = spec_mod.load(spec_path)
+    out = dict(PROOF_SPEC)
+    for k in ("product", "source", "source_md5", "window", "end_card"):
+        if s.get(k):
+            out[k] = s[k]
+    return out
+
+
+def proof_keys(segments, rects):
+    from walkthrough import camera
+    spec = {"beats": [{"id": b, **({"camera": c} if c else {})} for b, _, _, c in PROOF_BEATS]}
+    bounds = [(s, e) for _, s, e, _ in PROOF_BEATS]
+    win = rects["window"]
+    beats = camera.beats_for(spec, bounds, PROOF_EVENTS, rects, segments)
+    return camera.plan(beats, float(win["width"]), float(win["height"]), end_t=PROOF_END_T)
+
+
+def proof_compose(spec, price, out_root=None, mask_path=None, cards_on=True, photo=None):
+    """Composite build/walkthrough/proof/record -> proof.mp4, calibrating mask.json from the
+    capture's first frame. Re-runnable on its own (G1 notes change pinned constants only)."""
+    from walkthrough import compose
+    root = pathlib.Path(out_root or BUILD) / "proof"
+    rec = root / "record"
+    rects = json.loads((rec / "rects.json").read_text(encoding="utf-8"))
+    mask = compose.calibrate_mask(_first_frame(rec / "capture.mov"),
+                                  float(rects["window"].get("scale") or 2.0))
+    mask_path = pathlib.Path(mask_path or MASK_PATH)
+    mask_path.parent.mkdir(parents=True, exist_ok=True)
+    mask_path.write_text(json.dumps(mask, indent=2) + "\n", encoding="utf-8")
+    segs = _segments(rec)
+    keys = proof_keys(segs, rects)
+    caps = _caption_pngs([PROOF_CAPTION], root / "cards", cards_on)
+    title, end = _card_pngs(spec, price, root / "cards", cards_on)
+    return compose.render(str(rec / "capture.mov"), segs, keys, caps, spec, root / "proof.mp4",
+                          mask=mask, photo=compose.PHOTO if photo is None else photo,
+                          title_png=title, end_png=end, duration=PROOF_END_T)
+
+
+def proof_record(spec, out_root=None):
+    """Drive Excel (live): open a temp copy, pin, run PROOF_EVENTS under kdrec capture."""
+    from walkthrough import kdrec, recorder
+    root = pathlib.Path(out_root or BUILD) / "proof"
+    root.mkdir(parents=True, exist_ok=True)
+    kdrec.build()
+    from walkthrough import excel
+    with caffeinated():
+        try:
+            _open_and_pin(spec)
+            res = recorder.run(PROOF_EVENTS, excel=excel, kdrec=kdrec, out_dir=str(root / "record"),
+                               kill_file=str(BUILD / "STOP"), refs=[PROOF_FOCUS],
+                               end_t=PROOF_END_T)
+        finally:
+            excel.close_no_save()
+    if res["missing_rects"]:
+        raise recorder.RunAborted(f"no rect measured for {res['missing_rects']}")
+    return res
+
+
+def proof_stage(spec_path=None, price=None, compose_only=False, out_root=None,
+                fetch_price=None, record=None):
+    from walkthrough import recorder
+    spec = _proof_spec(spec_path)
+    if not price:
+        try:
+            price = (fetch_price or gumroad_price)(spec["end_card"]["price_from_gumroad"])
+        except PriceError as e:
+            print(f"refusing: no live price for the end card ({e}); pass --price to "
+                  "override for the proof only", file=sys.stderr)
+            return 2
+    if not compose_only:
+        try:
+            (record or proof_record)(spec, out_root)
+        except recorder.RunAborted as e:
+            print(f"ABORTED: {e.reason}", file=sys.stderr)
+            return 4
+    res = proof_compose(spec, price, out_root)
+    print(f"proof: {res['out']} ({res['frames']} frames, {res['fps']:.1f} fps)")
+    return 0
+
+
+def main(argv=None, record=None, rehearse=None, proof=None):
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
     n = sub.add_parser("narrate")
@@ -222,7 +468,23 @@ def main(argv=None, record=None, rehearse=None):
         p.add_argument("--spec", required=True)
         p.add_argument("--mac-free", action="store_true",
                        help="Stephen confirmed in chat that the Mac is free")
+    c = sub.add_parser("compose")
+    c.add_argument("--spec", required=True)
+    p = sub.add_parser("proof")
+    p.add_argument("--spec", help="take source/product/end card from this walkthrough.yaml")
+    p.add_argument("--price", help="end-card price for the proof only (default: live Gumroad)")
+    p.add_argument("--compose-only", action="store_true",
+                   help="re-composite the existing proof capture; Excel is not touched")
+    p.add_argument("--mac-free", action="store_true",
+                   help="Stephen confirmed in chat that the Mac is free")
     a = ap.parse_args(argv)
+    if a.cmd == "compose":
+        return compose_stage(a.spec)
+    if a.cmd == "proof":
+        if not (a.mac_free or a.compose_only):
+            print(MAC_FREE_MSG, file=sys.stderr)
+            return 2
+        return (proof or proof_stage)(a.spec, price=a.price, compose_only=a.compose_only)
     if a.cmd in ("rehearse", "record"):
         if not a.mac_free:
             print(MAC_FREE_MSG, file=sys.stderr)

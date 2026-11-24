@@ -72,8 +72,11 @@ def src_time(segments, t):
     returns src_start for zero-src (freeze) segments, clamps outside the covered range."""
     if not segments:
         raise RetimeError("no segments")
-    if t <= segments[0]["dst_start"]:
-        return segments[0]["src_start"]
+    # A leading cut (zero dst span) is never shown: the first frame is the first segment
+    # that actually occupies output time.
+    first = next((s for s in segments if s["dst_end"] - s["dst_start"] > 0), segments[0])
+    if t <= first["dst_start"]:
+        return first["src_start"]
     for s in segments:
         d = s["dst_end"] - s["dst_start"]
         if d <= 0:
