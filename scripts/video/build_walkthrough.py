@@ -303,9 +303,10 @@ def _card_pngs(spec, price, out_dir, render=True):
             cards.end_png(spec, price, out_dir / "end.png"))
 
 
-def compose_stage(spec_path, out_root=None, fetch_price=None, mask_path=None, cards_on=True):
+def compose_stage(spec_path, out_root=None, fetch_price=None, mask_path=None, cards_on=True,
+                  photo=None):
     """build/walkthrough/<slug>/{record,audio} -> <slug>.mp4 + <slug>.srt."""
-    from walkthrough import camera, compose, spec as spec_mod, timeline
+    from walkthrough import audio as audio_mod, camera, compose, spec as spec_mod, timeline
     spec = spec_mod.load(spec_path)
     root = pathlib.Path(out_root or BUILD) / spec["slug"]
     rec, audio = root / "record", root / "audio"
@@ -321,6 +322,11 @@ def compose_stage(spec_path, out_root=None, fetch_price=None, mask_path=None, ca
     if (rec / "ABORTED").exists():
         print(f"refusing: {rec} is an aborted capture", file=sys.stderr)
         return 2
+    photo = photo or compose.PHOTO
+    if not os.path.exists(photo):
+        print(f"refusing: the photo bubble source {photo} is missing (copy it there once from "
+              "~/Downloads; it never goes in the repo)", file=sys.stderr)
+        return 2
     price = None
     if cards_on:
         try:
@@ -330,16 +336,18 @@ def compose_stage(spec_path, out_root=None, fetch_price=None, mask_path=None, ca
             return 2
     segs = _segments(rec)
     rects = json.loads((rec / "rects.json").read_text(encoding="utf-8"))
+    compose.check_rects(rects, rec / "capture.mov")
     keys = camera.keyframes(spec, str(audio), rects, segments=segs)
     cards_dir = root / "cards"
     caps = _caption_pngs(timeline.caption_spans(spec, str(audio)), cards_dir, cards_on)
     title, end = _card_pngs(spec, price, cards_dir, cards_on)
     out = root / f"{spec['slug']}.mp4"
-    compose.render(str(rec / "capture.mov"), segs, keys, caps, spec, out,
-                   mask=json.loads(mask_path.read_text(encoding="utf-8")),
-                   title_png=title, end_png=end, audio_dir=str(audio), bed=compose.load_bed())
-    srt = compose.write_srt(str(audio), root / f"{spec['slug']}.srt",
-                            offset=compose.TITLE_S if title else 0.0)
+    res = compose.render(str(rec / "capture.mov"), segs, keys, caps, spec, out,
+                         mask=json.loads(mask_path.read_text(encoding="utf-8")), photo=photo,
+                         title_png=title, end_png=end, audio_dir=str(audio),
+                         bed=audio_mod.load_bed())
+    # the .srt uses the offset render actually applied to the narration (one source)
+    srt = audio_mod.write_srt(str(audio), root / f"{spec['slug']}.srt", offset=res["offset"])
     print(f"wrote {out} and {srt}")
     return 0
 
@@ -401,6 +409,11 @@ def proof_compose(spec, price, out_root=None, mask_path=None, cards_on=True, pho
     root = pathlib.Path(out_root or BUILD) / "proof"
     rec = root / "record"
     rects = json.loads((rec / "rects.json").read_text(encoding="utf-8"))
+    compose.check_rects(rects, rec / "capture.mov")
+    photo = compose.PHOTO if photo is None else photo
+    if photo and not os.path.exists(photo):
+        print(f"WARNING: {photo} missing - the proof renders without the photo bubble",
+              file=sys.stderr)
     mask = compose.calibrate_mask(_first_frame(rec / "capture.mov"),
                                   float(rects["window"].get("scale") or 2.0))
     mask_path = pathlib.Path(mask_path or MASK_PATH)
@@ -411,7 +424,7 @@ def proof_compose(spec, price, out_root=None, mask_path=None, cards_on=True, pho
     caps = _caption_pngs([PROOF_CAPTION], root / "cards", cards_on)
     title, end = _card_pngs(spec, price, root / "cards", cards_on)
     return compose.render(str(rec / "capture.mov"), segs, keys, caps, spec, root / "proof.mp4",
-                          mask=mask, photo=compose.PHOTO if photo is None else photo,
+                          mask=mask, photo=photo,
                           title_png=title, end_png=end, duration=PROOF_END_T)
 
 

@@ -20,10 +20,9 @@ to the window's right edge, the title bar's height, filled with the title-bar co
 at its left end. It is painted on the source frame BEFORE the transform, so it moves and
 scales with the window.
 
-Audio: narration WAVs concatenated, delayed by TITLE_S. With a `bed:` in
-marketing/video/walkthrough-audio.yaml the voice ducks the bed through
-make_short.audio_steps; without one it is the plain master loudnorm (-16 LUFS, -1.5 dBTP).
-With no narration at all (proof) the track is silent.
+Audio and the .srt live in audio.py; render() muxes through audio.mux, delaying the
+narration by the title card's exact length (render's returned `offset`, the one value the
+.srt must use too).
 
 Module top is stdlib-only; PIL and numpy are imported inside functions.
 """
@@ -35,7 +34,7 @@ import subprocess
 import sys
 import time
 
-from . import camera, retime
+from . import audio, camera, retime
 
 OUT_W, OUT_H = camera.FRAME_W, camera.FRAME_H
 FPS = 30
@@ -49,9 +48,12 @@ SHADOW_BLUR_OUT_PX = 40
 SHADOW_DY_OUT_PX = 26
 SHADOW_OPACITY = 0.55
 SHADOW_DOWNSAMPLE = 4          # the shadow is a blur: computed and transformed at 1/4 res
-MIP_BELOW = 0.75               # output px per window px below which the source is first
-                               # box-reduced 2x: AFFINE/BICUBIC does not antialias, so a
-                               # Retina window shrunk ~0.5x would shimmer in motion
+# AFFINE/BICUBIC does not antialias, so a Retina window shrunk ~0.5x would shimmer in
+# motion. Below MIP_LO output px per window px the source is box-reduced 2x first; above
+# MIP_HI it is used as is; across the band the two renders are cross-blended by
+# mip_weight(), so a zoom move never pops in sharpness. The band sits between the wide
+# shot (~0.5) and the default zoom (1.6 x wide, ~0.8), so holds render once.
+MIP_LO, MIP_HI = 0.55, 0.75
 BUBBLE_D_FRAC = 0.09           # spec: "roughly 9% of frame height"
 BUBBLE_RING_PX = 4
 BUBBLE_MARGIN_PX = 44
@@ -68,7 +70,6 @@ TITLE_BAR_MIN_PT, TITLE_BAR_MAX_PT = 20, 40
 MASK_COLOUR_TOL = 10
 PHOTO = os.path.expanduser("~/kdesk-analytics/private/linkedin-photo.jpg")
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-AUDIO_YAML = ROOT / "marketing" / "video" / "walkthrough-audio.yaml"
 
 
 class ComposeError(RuntimeError):
@@ -183,6 +184,14 @@ def calibrate_mask(img, scale):
 
 # ---- the window stage -------------------------------------------------------------------------
 
+def mip_weight(s):
+    """Weight of the half-resolution render at s output px per window px: 1 below MIP_LO,
+    0 above MIP_HI, smoothstep between (continuous, flat at both ends)."""
+    u = (MIP_HI - float(s)) / (MIP_HI - MIP_LO)
+    u = 0.0 if u <= 0 else 1.0 if u >= 1 else u
+    return u * u * (3.0 - 2.0 * u)
+
+
 class Stage:
     """Everything that depends only on the window size, built once; per-camera transforms of
     the corner alpha and the shadow are cached (they repeat across every held frame)."""
@@ -221,15 +230,19 @@ class Stage:
         s = self.base * cam[0]
         p = self.pad * s
         sbox = _clip((x0 - p, y0 - p, x1 + p, y1 + p))
-        geo = {"box": box, "sbox": sbox, "mip": s < MIP_BELOW}
+        geo = {"box": box, "sbox": sbox, "mip": mip_weight(s)}
         if box:
-            data = camera.affine(cam, self.w, self.h, origin=box[:2])
-            alpha = self.alpha
-            if geo["mip"]:
-                data = tuple(v / 2.0 for v in data)
-                alpha = self.alpha_half
-            geo["data"] = data
-            geo["alpha"] = alpha.transform(_size(box), Image.AFFINE, data, Image.BICUBIC)
+            full = camera.affine(cam, self.w, self.h, origin=box[:2])
+            half = tuple(v / 2.0 for v in full)
+            geo["full"], geo["half"] = full, half
+            m = geo["mip"]
+            alphas = []
+            if m < 1.0:
+                alphas.append(self.alpha.transform(_size(box), Image.AFFINE, full, Image.BICUBIC))
+            if m > 0.0:
+                alphas.append(self.alpha_half.transform(_size(box), Image.AFFINE, half,
+                                                        Image.BICUBIC))
+            geo["alpha"] = alphas[0] if len(alphas) == 1 else Image.blend(alphas[0], alphas[1], m)
         if sbox:
             a, b, c, d, e, f = camera.affine(cam, self.w, self.h, origin=sbox[:2])
             ds = SHADOW_DOWNSAMPLE
@@ -251,9 +264,13 @@ class Stage:
         if geo["sbox"]:
             out.paste((0, 0, 0), geo["sbox"], geo["shadow"])
         if geo["box"]:
-            if geo["mip"]:
-                win = win.reduce(2)
-            moved = win.transform(_size(geo["box"]), Image.AFFINE, geo["data"], Image.BICUBIC)
+            size, m = _size(geo["box"]), geo["mip"]
+            moved = None
+            if m < 1.0:
+                moved = win.transform(size, Image.AFFINE, geo["full"], Image.BICUBIC)
+            if m > 0.0:
+                small = win.reduce(2).transform(size, Image.AFFINE, geo["half"], Image.BICUBIC)
+                moved = small if moved is None else Image.blend(moved, small, m)
             out.paste(moved, geo["box"], geo["alpha"])
         if self.bubble:
             img, xy = self.bubble
@@ -285,6 +302,16 @@ def probe(path):
     j = json.loads(out)
     st = j["streams"][0]
     return int(st["width"]), int(st["height"]), float(j["format"]["duration"])
+
+
+def check_rects(rects, rec_mov):
+    """rects.json's window pixel size must be the capture's: every rect is in its pixels."""
+    w, h, _ = probe(rec_mov)
+    win = (rects or {}).get("window") or {}
+    if win.get("width") and win.get("height") and (int(win["width"]), int(win["height"])) != (w, h):
+        raise ComposeError(f"rects.json window is {int(win['width'])}x{int(win['height'])} but "
+                           f"the capture {rec_mov} is {w}x{h}")
+    return w, h
 
 
 class FrameSource:
@@ -386,17 +413,18 @@ def default_workers():
 def render(rec_mov, segments, keys, captions, spec, out_mp4, *, mask=None, photo=PHOTO,
            title_png=None, end_png=None, duration=None, audio_dir=None, bed=None,
            workers=None, log=print):
-    """Compose the walkthrough. Returns {frames, seconds, fps, out}. `workers` = compositor
+    """Compose the walkthrough. Returns {frames, seconds, fps, out, offset}; `offset` is
+    where narration t = 0 lands in the output (the title card's exact length) - use it for
+    the .srt. `workers` = compositor
     processes (default: cpu count - 2, at most 6; 0 = in this process)."""
-    import collections
-    import concurrent.futures
-    import multiprocessing
-    from PIL import Image
     if TITLE_S > MAX_CARD_S or END_S > MAX_CARD_S:
         raise ComposeError("cards are capped at MAX_CARD_S")
     out_mp4 = pathlib.Path(out_mp4)
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     w, h, _ = probe(rec_mov)
+    if mask and mask.get("window") and tuple(int(v) for v in mask["window"]) != (w, h):
+        raise ComposeError(f"mask.json was calibrated on a {tuple(mask['window'])} window but "
+                           f"the capture is {(w, h)}: re-run `proof` to recalibrate it")
     if duration is None:
         duration = narration_seconds(audio_dir) if audio_dir else segments[-1]["dst_end"]
     captions = [(float(s), float(e), str(p)) for s, e, p in captions]
@@ -408,6 +436,23 @@ def render(rec_mov, segments, keys, captions, spec, out_mp4, *, mask=None, photo
     n_x = camera.frame_count(XFADE_S, FPS)
     workers = default_workers() if workers is None else int(workers)
     video = out_mp4.with_name(out_mp4.stem + ".video.mp4")
+    try:
+        return _encode(w=w, h=h, photo=photo, captions=captions, mask=mask, workers=workers,
+                       video=video, rec_mov=rec_mov, segments=segments, keys=keys,
+                       title=title, end=end, n_title=n_title, n_body=n_body, n_end=n_end,
+                       n_x=n_x, out_mp4=out_mp4, audio_dir=audio_dir, bed=bed, log=log)
+    finally:
+        if video.exists():          # the silent intermediate never outlives a run
+            video.unlink()
+
+
+def _encode(*, w, h, photo, captions, mask, workers, video, rec_mov, segments, keys, title,
+            end, n_title, n_body, n_end, n_x, out_mp4, audio_dir, bed, log):
+    """render()'s frame loop, x264 encode and audio mux."""
+    import collections
+    import concurrent.futures
+    import multiprocessing
+    from PIL import Image
     pool = None
     if workers > 0:
         # An executor, not multiprocessing.Pool: a worker that dies raises BrokenProcessPool
@@ -473,137 +518,10 @@ def render(rec_mov, segments, keys, captions, spec, out_mp4, *, mask=None, photo
         raise ComposeError(f"x264 encode failed (rc {rc})")
     frames = n_title + n_body + n_end
     total = frames / FPS
-    mux(video, out_mp4, total, n_title / FPS, audio_dir, bed)
-    video.unlink()
+    offset = n_title / FPS
+    audio.mux(video, out_mp4, total, offset, audio_dir, bed)
     fps = frames / elapsed if elapsed > 0 else float("inf")
     log(f"composed {frames} frames ({total:.2f} s) in {elapsed:.1f} s = {fps:.1f} fps "
         f"-> {out_mp4}")
-    return {"frames": frames, "seconds": total, "fps": fps, "out": str(out_mp4)}
-
-
-# ---- audio ------------------------------------------------------------------------------------
-
-def _make_short():
-    here = str(pathlib.Path(__file__).resolve().parents[1])
-    if here not in sys.path:
-        sys.path.insert(0, here)
-    import make_short
-    return make_short
-
-
-def load_bed(path=AUDIO_YAML):
-    """make_short.Bed from walkthrough-audio.yaml's `bed:` ({src, lufs, target_lufs?,
-    fade_in?, fade_out?}, src repo-relative), or None when there is no file or no bed. A
-    configured bed whose file is missing refuses, by name."""
-    path = pathlib.Path(path)
-    if not path.exists():
-        return None
-    import yaml
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    raw = data.get("bed")
-    if not raw:
-        return None
-    ms = _make_short()
-    if raw.get("lufs") is None or float(raw["lufs"]) >= 0:
-        raise ComposeError(f"{path}: bed.lufs must be the measured (negative) LUFS")
-    src = pathlib.Path(os.path.expanduser(str(raw["src"])))
-    src = src if src.is_absolute() else ROOT / src
-    if not src.exists():
-        raise ComposeError(f"{path}: bed.src {src} does not exist")
-    return ms.Bed(src=str(src), lufs=float(raw["lufs"]),
-                  target_lufs=float(raw.get("target_lufs", -22.0)),
-                  fade_in=float(raw.get("fade_in", 0.6)),
-                  fade_out=float(raw.get("fade_out", 1.2)))
-
-
-def scene_wavs(audio_dir):
-    from . import timeline
-    n = len(timeline.beat_bounds(audio_dir))
-    wavs = [os.path.join(audio_dir, f"scene_{i:02d}.wav") for i in range(n)]
-    missing = [p for p in wavs if not os.path.exists(p)]
-    if missing:
-        raise ComposeError(f"narration WAVs missing: {missing}")
-    return wavs
-
-
-def audio_graph(n_voice, total, delay_s, bed):
-    """(filter_complex, bed_input_index) for n_voice WAV inputs at 1..n_voice."""
-    ms = _make_short()
-    ms_delay = int(round(delay_s * 1000))
-    ins = "".join(f"[{i}:a]" for i in range(1, n_voice + 1))
-    steps = [f"{ins}concat=n={n_voice}:v=0:a=1,aformat=sample_rates=48000:"
-             f"channel_layouts=stereo,adelay={ms_delay}|{ms_delay},"
-             f"apad=whole_dur={total:.3f},atrim=0:{total:.3f}[voice]"]
-    master = ms.Master()
-    if bed is None:
-        steps.append(f"[voice]{ms.loudnorm_filter(master)}[aout]")
-        return ";".join(steps), None
-    mix = ms.AudioMix(bed=bed, duck=ms.Duck(), sfx=None, master=master)
-    bed_index = n_voice + 1
-    steps += ms.audio_steps(mix, runtime=total, cuts=[], bed_index=bed_index, sfx_indexes=[],
-                            voice="voice")
-    return ";".join(steps), bed_index
-
-
-def mux(video, out_mp4, total, delay_s, audio_dir=None, bed=None):
-    cmd = ["ffmpeg", "-v", "error", "-y", "-i", str(video)]
-    if audio_dir:
-        wavs = scene_wavs(audio_dir)
-        for p in wavs:
-            cmd += ["-i", p]
-        graph, bed_index = audio_graph(len(wavs), total, delay_s, bed)
-        if bed_index is not None:
-            cmd += ["-stream_loop", "-1", "-i", bed.src]
-        cmd += ["-filter_complex", graph, "-map", "0:v", "-map", "[aout]"]
-    else:
-        cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v", "-map", "1:a"]
-    cmd += ["-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-t", f"{total:.3f}",
-            "-movflags", "+faststart", str(out_mp4)]
-    res = subprocess.run(cmd, capture_output=True, text=True)
-    if res.returncode:
-        raise ComposeError(f"audio mux failed: {res.stderr.strip()[-600:]}")
-
-
-# ---- subtitles --------------------------------------------------------------------------------
-
-SRT_MAX_WORDS = 9
-SRT_MAX_S = 4.0
-
-
-def _ts(t):
-    ms = int(round(max(0.0, t) * 1000))
-    return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
-
-
-def srt_cues(audio_dir, offset=TITLE_S):
-    """[(start, end, text)] for the whole narration: words.json grouped into short cues,
-    broken at sentence ends, SRT_MAX_WORDS words or SRT_MAX_S seconds."""
-    from . import timeline
-    out = []
-
-    def flush(cur, s0):
-        if cur:
-            out.append((s0 + float(cur[0]["start"]) + offset, s0 + float(cur[-1]["end"]) + offset,
-                        " ".join(str(x["text"]).strip() for x in cur)))
-
-    for i, (s0, _end) in enumerate(timeline.beat_bounds(audio_dir)):
-        with open(os.path.join(audio_dir, f"scene_{i:02d}.words.json"), encoding="utf-8") as f:
-            words = json.load(f) or []
-        cur = []
-        for w in words:
-            cur.append(w)
-            text = str(w["text"]).strip()
-            if (text.endswith((".", "?", "!")) or len(cur) >= SRT_MAX_WORDS
-                    or float(w["end"]) - float(cur[0]["start"]) >= SRT_MAX_S):
-                flush(cur, s0)
-                cur = []
-        flush(cur, s0)
-    return out
-
-
-def write_srt(audio_dir, out, offset=TITLE_S):
-    lines = []
-    for n, (s, e, text) in enumerate(srt_cues(audio_dir, offset), start=1):
-        lines += [str(n), f"{_ts(s)} --> {_ts(e)}", text, ""]
-    pathlib.Path(out).write_text("\n".join(lines), encoding="utf-8")
-    return str(out)
+    return {"frames": frames, "seconds": total, "fps": fps, "out": str(out_mp4),
+            "offset": offset}

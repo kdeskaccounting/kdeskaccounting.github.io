@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from walkthrough import camera, cards, compose, retime
+from walkthrough import audio, camera, cards, compose, retime
 
 WIN = (480, 300)
 
@@ -151,27 +151,27 @@ def test_cards_render_1920x1080(tmp_path):
 
 
 def test_audio_graph_voice_only_and_bed():
-    graph, idx = compose.audio_graph(3, 20.0, 2.5, None)
+    graph, idx = audio.audio_graph(3, 20.0, 2.5, None)
     assert idx is None
     assert "concat=n=3" in graph and "adelay=2500|2500" in graph
     assert "loudnorm=I=-16:TP=-1.5" in graph and graph.endswith("[aout]")
     import make_short
     bed = make_short.Bed(src="bed.mp3", lufs=-14.0)
-    graph, idx = compose.audio_graph(2, 20.0, 2.5, bed)
+    graph, idx = audio.audio_graph(2, 20.0, 2.5, bed)
     assert idx == 3
     assert "[3:a]" in graph and "sidechaincompress" in graph and "[voice]aformat" in graph
     assert "loudnorm=I=-16:TP=-1.5" in graph
 
 
 def test_load_bed_optional(tmp_path):
-    assert compose.load_bed(tmp_path / "absent.yaml") is None
+    assert audio.load_bed(tmp_path / "absent.yaml") is None
     pytest.importorskip("yaml")
     p = tmp_path / "a.yaml"
     p.write_text("licence: x\n")
-    assert compose.load_bed(p) is None
+    assert audio.load_bed(p) is None
     p.write_text(f"bed: {{src: {tmp_path / 'nope.mp3'}, lufs: -14}}\n")
-    with pytest.raises(compose.ComposeError, match="does not exist"):
-        compose.load_bed(p)
+    with pytest.raises(audio.AudioError, match="does not exist"):
+        audio.load_bed(p)
 
 
 def _audio_dir(tmp_path):
@@ -187,7 +187,7 @@ def _audio_dir(tmp_path):
 
 def test_srt_from_words(tmp_path):
     d = _audio_dir(tmp_path)
-    out = compose.write_srt(str(d), tmp_path / "x.srt", offset=2.5)
+    out = audio.write_srt(str(d), tmp_path / "x.srt", offset=2.5)
     text = open(out).read()
     assert "00:00:02,600 --> 00:00:03,300\nOne rate." in text
     assert "00:00:03,600 --> 00:00:03,900\nThen" in text
@@ -224,6 +224,7 @@ def test_render_end_to_end_synthetic(tmp_path):
                          duration=1.6, log=lambda *_: None)
     n = 75 + 48 + 90
     assert res["frames"] == n
+    assert res["offset"] == pytest.approx(75 / 30)       # the title card, exactly
     info = json.loads(subprocess.run(
         ["ffprobe", "-v", "error", "-count_frames", "-show_entries",
          "stream=codec_type,codec_name,nb_read_frames,width,height,pix_fmt,r_frame_rate",
@@ -329,3 +330,82 @@ def test_proof_compose_synthetic_capture(tmp_path):
     mask = json.loads((tmp_path / "mask.json").read_text())
     assert len(mask["rect"]) == 4 and len(mask["fill"]) == 3
     print(f"synthetic proof composite: {res['fps']:.1f} fps")
+
+
+def test_mip_weight_is_continuous():
+    assert compose.mip_weight(0.3) == 1.0 and compose.mip_weight(1.0) == 0.0
+    assert compose.mip_weight(compose.MIP_LO) == pytest.approx(1.0)
+    assert compose.mip_weight(compose.MIP_HI) == pytest.approx(0.0)
+    xs = [0.4 + k * 0.001 for k in range(500)]
+    ws = [compose.mip_weight(x) for x in xs]
+    assert max(abs(b - a) for a, b in zip(ws, ws[1:])) < 0.01
+    assert all(b <= a for a, b in zip(ws, ws[1:]))
+
+
+def test_zoom_through_mip_band_has_no_pop():
+    """Fine detail (a ~3 px stripe, like Retina text) through the band: its contrast must
+    change gradually. A hard full/half switch measured a 43-level jump here; the blend 3."""
+    np = pytest.importorskip("numpy")
+    Image = pytest.importorskip("PIL.Image")
+    st = compose.Stage(960, 600, photo=None)
+    row = (128 + 120 * np.sin(np.arange(960) * 2 * np.pi / 3.3)).astype("uint8")
+    win = Image.fromarray(np.repeat(np.repeat(row[None, :, None], 600, 0), 3, 2))
+    base = camera.base_scale(960, 600)
+    contrast = []
+    for k in range(41):
+        s_out = compose.MIP_LO - 0.02 + k * (compose.MIP_HI - compose.MIP_LO + 0.04) / 40
+        f = np.asarray(st.frame(win, (s_out / base, 480.0, 300.0)))[400:680, 800:1120, 0]
+        contrast.append(f.astype(float).std())
+    assert np.abs(np.diff(contrast)).max() < 8
+
+
+@needs_ffmpeg
+def test_video_intermediate_removed_on_mux_failure(tmp_path, monkeypatch):
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    mov = tmp_path / "capture.mov"
+    _synthetic_mov(mov, seconds=0.5)
+
+    def boom(*a, **k):
+        raise audio.AudioError("mux failed")
+    monkeypatch.setattr(audio, "mux", boom)
+    segs = retime.plan([], duration=0.5)
+    with pytest.raises(audio.AudioError):
+        compose.render(str(mov), segs, [(0.0,) + camera.wide(*WIN)], [], {"product": "x"},
+                       tmp_path / "o.mp4", photo=None, duration=0.3, workers=0,
+                       log=lambda *_: None)
+    assert not (tmp_path / "o.video.mp4").exists()
+
+
+@needs_ffmpeg
+def test_size_mismatches_refused(tmp_path):
+    pytest.importorskip("PIL")
+    mov = tmp_path / "capture.mov"
+    _synthetic_mov(mov, seconds=0.3)
+    with pytest.raises(compose.ComposeError, match="rects.json window"):
+        compose.check_rects({"window": {"width": 2880, "height": 1800}}, mov)
+    assert compose.check_rects({"window": {"width": WIN[0], "height": WIN[1]}}, mov) == WIN
+    segs = retime.plan([], duration=0.3)
+    with pytest.raises(compose.ComposeError, match="mask.json"):
+        compose.render(str(mov), segs, [(0.0,) + camera.wide(*WIN)], [], {"product": "x"},
+                       tmp_path / "o.mp4", photo=None, duration=0.3, workers=0,
+                       mask={"rect": [0, 0, 1, 1], "fill": [0, 0, 0], "window": [2880, 1800]},
+                       log=lambda *_: None)
+
+
+def test_compose_refuses_without_photo(tmp_path, monkeypatch):
+    import build_walkthrough as bw
+    from walkthrough import spec as spec_mod
+    monkeypatch.setattr(spec_mod, "load", lambda p: {"slug": "s", "product": "p", "beats": []})
+    rec = tmp_path / "s" / "record"
+    rec.mkdir(parents=True)
+    for f in ("capture.mov", "events.jsonl", "rects.json"):
+        (rec / f).write_text("")
+    (tmp_path / "mask.json").write_text("{}")
+    assert bw.compose_stage("x.yaml", out_root=tmp_path, mask_path=tmp_path / "mask.json",
+                            photo=str(tmp_path / "no-photo.jpg")) == 2
+
+
+def test_proof_spec_window_is_r17():
+    import build_walkthrough as bw
+    assert bw.PROOF_SPEC["window"] == {"width": 1440, "height": 860, "zoom": 125}

@@ -13,7 +13,8 @@ Per beat (keyframes / plan):
     (never before the beat starts) and arriving FOCUS_BY_S after it - "within 0.6 s of its
     first action";
   - it holds the focus, then eases back to wide over OUT_S, arriving at the beat's end (the
-    next beat's start), so the next beat starts wide.
+    next beat's start), so the next beat starts wide. If the zoom arrives too late for
+    that, the zoom is held into the next beat and eases out there - never a snap.
 Interpolation is smootherstep in time, geometric in scale and linear in centre.
 
 The focus rect comes from rects.json (R15: {ref: [{from_t, rect}]} on the CAPTURE clock):
@@ -37,6 +38,7 @@ DEFAULT_ZOOM = 1.6
 IN_LEAD_S = 0.4      # the move in starts this long before the beat's first action
 FOCUS_BY_S = 0.6     # ... and arrives this long after it
 OUT_S = 0.8          # ease back to wide, ending at the beat's end
+MIN_IN_S = 0.5       # the shortest move in (an action at the very start of a beat)
 
 
 class CameraError(ValueError):
@@ -96,12 +98,31 @@ def at(keys, t):
 
 def plan(beats, win_w, win_h, end_t=None):
     """beats: [{start, end, first_action (t or None), rect ((x,y,w,h) window px or None),
-    zoom}]. Returns sorted keys [(t, scale, cx, cy)]."""
+    zoom}]. Returns sorted keys [(t, scale, cx, cy)].
+
+    Every transition takes at least MIN_IN_S (in) or OUT_S (out), and no two keys share a
+    time with different values, so the camera never snaps. When a beat's zoom arrives too
+    close to the beat's end to ease out before it, the zoom is held into the next beat and
+    eases out there (that beat starts slightly late on wide, never with a jump)."""
     w = wide(win_w, win_h)
     keys = [(0.0,) + w]
+
+    def add(t, cam):
+        k = (float(t),) + tuple(float(v) for v in cam)
+        last = keys[-1]
+        if k[0] < last[0] - 1e-9:
+            raise CameraError(f"internal: key at {k[0]} before {last[0]}")
+        if abs(k[0] - last[0]) <= 1e-9:
+            if k[1:] != last[1:]:
+                raise CameraError(f"internal: two different camera keys at {k[0]}")
+            return
+        keys.append(k)
+
     for b in beats:
         start, end = float(b["start"]), float(b["end"])
-        keys.append((start,) + w)
+        cursor = keys[-1][0]                     # the camera is wide from here on
+        if start > cursor:
+            add(start, w)
         rect = b.get("rect")
         if rect is None:
             continue
@@ -110,24 +131,17 @@ def plan(beats, win_w, win_h, end_t=None):
                              win_w, win_h)
         ta = b.get("first_action")
         ta = start if ta is None else float(ta)
-        move = max(start, ta - IN_LEAD_S)
-        arrive = max(move, ta + FOCUS_BY_S)
-        out_end = max(end, arrive)
-        out_start = max(arrive, out_end - OUT_S)
-        keys += [(move,) + w, (arrive,) + focus, (out_start,) + focus, (out_end,) + w]
-    last = keys[-1][0]
-    if end_t is not None and end_t > last:
-        keys.append((float(end_t),) + w)
-    # Monotonic times (a late action can push a move past the next beat's start): never
-    # reorder, only hold. Then drop exact duplicates.
-    out = []
-    for k in keys:
-        t = max(k[0], out[-1][0]) if out else k[0]
-        k = (float(t),) + tuple(float(v) for v in k[1:])
-        if out and out[-1] == k:
-            continue
-        out.append(k)
-    return out
+        move = max(start, ta - IN_LEAD_S, keys[-1][0])
+        arrive = max(ta + FOCUS_BY_S, move + MIN_IN_S)
+        out_start = max(arrive, end - OUT_S)
+        out_end = out_start + OUT_S
+        add(move, w)
+        add(arrive, focus)
+        add(out_start, focus)
+        add(out_end, w)
+    if end_t is not None and end_t > keys[-1][0]:
+        add(end_t, w)
+    return keys
 
 
 def rect_at(entries, src_t):

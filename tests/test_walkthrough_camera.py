@@ -133,3 +133,47 @@ def test_src_time_skips_leading_cut():
             {"src_start": 2.0, "src_end": 5.0, "dst_start": 0.0, "dst_end": 3.0}]
     assert retime.src_time(segs, 0.0) == pytest.approx(2.0)
     assert retime.src_time(segs, 1.0) == pytest.approx(3.0)
+
+
+def _max_steps(keys, t0, t1):
+    vals = [C.at(keys, t0 + k / 30.0) for k in range(int((t1 - t0) * 30) + 1)]
+    return [max(abs(b[i] - a[i]) for a, b in zip(vals, vals[1:])) for i in range(3)], vals
+
+
+def test_action_near_beat_end_never_snaps():
+    # review repro: beat 0-3 s, first action at 2.7 -> zoom arrives at 3.3, after the beat
+    beats = [{"start": 0.0, "end": 3.0, "first_action": 2.7, "rect": RECT, "zoom": 1.6},
+             {"start": 3.0, "end": 8.0, "first_action": None, "rect": None, "zoom": 1.6}]
+    keys = C.plan(beats, *WIN, end_t=8.0)
+    (ds, dx, dy), vals = _max_steps(keys, 0.0, 8.0)
+    # smootherstep's peak slope is 1.875; the shortest transition is MIN_IN_S
+    span = 1.875 / (min(C.MIN_IN_S, C.OUT_S) * 30)
+    assert ds <= 0.6 * span + 1e-9
+    assert dx <= WIN[0] * span and dy <= WIN[1] * span
+    assert C.at(keys, 3.3) == pytest.approx(C.at(keys, 3.31), abs=0.05)
+    assert C.at(keys, 8.0) == pytest.approx(C.wide(*WIN))
+    # no run of identical values followed by a big jump
+    scales = [v[0] for v in vals]
+    steps = [abs(b - a) for a, b in zip(scales, scales[1:])]
+    for k in range(1, len(steps)):
+        if steps[k - 1] == 0:
+            assert steps[k] < 0.05
+
+
+def test_no_coincident_keys_random_layouts():
+    import random
+    rng = random.Random(842)
+    for _ in range(300):
+        t, beats = 0.0, []
+        for _ in range(rng.randint(1, 6)):
+            d = rng.uniform(0.3, 6.0)
+            ta = rng.choice([None, t + rng.uniform(-0.5, d + 1.0)])
+            rect = rng.choice([None, (rng.uniform(0, 2800), rng.uniform(0, 1700), 80, 40)])
+            beats.append({"start": t, "end": t + d, "first_action": ta, "rect": rect,
+                          "zoom": rng.uniform(1.2, 2.0)})
+            t += d
+        keys = C.plan(beats, *WIN, end_t=t)
+        for a, b in zip(keys, keys[1:]):
+            assert b[0] > a[0], f"keys share or reverse a time: {a} {b}"
+            if b[1:] != a[1:]:
+                assert b[0] - a[0] >= min(C.MIN_IN_S, C.OUT_S) - 1e-9, (a, b)
