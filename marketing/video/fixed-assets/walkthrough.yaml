@@ -125,7 +125,7 @@ beats:
       - {"on": {word: significant}, do: move, cell: "Asset Register!AD5"}
       - {"on": {word: van}, do: move, cell: "Asset Register!AD6"}
       - {"on": {word: policy}, do: move, cell: "Asset Register!AE5"}
-    expect: {"Asset Register!AB5": 13654.76, "Asset Register!AD5": "SIGNIFICANT",
+    expect: {"Asset Register!AB5": 13654.7619047619, "Asset Register!AD5": "SIGNIFICANT",
              "Asset Register!AD6": "SIGNIFICANT", "Asset Register!AB6": 31500.0,
              "Asset Register!AD4": "SIGNIFICANT", "Asset Register!AD7": "SIGNIFICANT",
              "Asset Register!AE5": "N"}
@@ -141,7 +141,7 @@ beats:
       - {"on": {word: Schedule}, do: tab, sheet: Schedule}
       - {"on": {word: laptop}, do: move, cell: "Schedule!H2"}
       - {"on": {word: locked}, do: move, cell: "Schedule!N2"}
-    expect: {"Schedule!H2": 72.19, "Schedule!J2": 2526.81, "Schedule!N2": "LOCKED"}
+    expect: {"Schedule!H2": 72.194444444444, "Schedule!J2": 2526.805555555556, "Schedule!N2": "LOCKED"}
 
   - id: schedule-ddb
     narration: >-
@@ -155,8 +155,8 @@ beats:
       - {"on": {word: server}, do: scroll, to: "Schedule!D358"}
       - {"on": {word: first}, do: move, cell: "Schedule!H362"}
       - {"on": {word: two}, do: move, cell: "Schedule!H374"}
-    expect: {"Schedule!A362": "FA-0004", "Schedule!H362": 440.48, "Schedule!H373": 440.48,
-             "Schedule!A374": "FA-0004", "Schedule!H374": 314.63}
+    expect: {"Schedule!A362": "FA-0004", "Schedule!H362": 440.47619047619, "Schedule!H373": 440.47619047619,
+             "Schedule!A374": "FA-0004", "Schedule!H374": 314.625850340136}
 
   - id: schedule-syd
     narration: >-
@@ -210,7 +210,7 @@ beats:
       - {"on": {word: Machinery}, do: move, cell: "JE Generator!D8"}
       - {"on": {word: credit}, do: move, cell: "JE Generator!E11"}
       - {"on": {word: Below}, do: move, cell: "JE Generator!B13"}
-    expect: {"JE Generator!D8": 2440.48, "JE Generator!E11": 5029.34, "JE Generator!B5": "6200"}
+    expect: {"JE Generator!D8": 2440.47619047619, "JE Generator!E11": 5029.337301587301, "JE Generator!B5": "6200"}
 
   - id: je-netsuite
     narration: >-
@@ -247,7 +247,7 @@ beats:
       - {"on": {word: additions}, do: move, cell: "Rollforward!H5"}
       - {"on": {word: Depreciation}, do: move, cell: "Rollforward!H9"}
       - {"on": {word: closing}, do: move, cell: "Rollforward!H12"}
-    expect: {"Rollforward!H5": 239299.0, "Rollforward!H9": 43813.24, "Rollforward!H12": 195485.76,
+    expect: {"Rollforward!H5": 239299.0, "Rollforward!H9": 43813.2380952381, "Rollforward!H12": 195485.761904762,
              "Rollforward!F9": 10500.0}
 
   # ---- Disposal Log -----------------------------------------------------------------------
@@ -291,8 +291,8 @@ beats:
       - {"on": {word: last}, do: move, cell: "Reconciliation!F8"}
       - {"on": {word: here}, do: move, cell: "Reconciliation!D14"}
     expect:
-      "Reconciliation!C4": 5029.34
-      "Reconciliation!D4": 5029.34
+      "Reconciliation!C4": 5029.337301587301
+      "Reconciliation!D4": 5029.337301587301
       "Reconciliation!E4": 0.0
       "Reconciliation!E5": 0.0
       "Reconciliation!E6": 0.0

@@ -97,8 +97,8 @@ beats:
       "Dashboard!B5": 17.0
       "Dashboard!J5": -46000.0
       "Dashboard!B8": 548000.0
-      "Forecast Summary!J22": 15133.31
-      "Forecast Summary!J23": -5893.34
+      "Forecast Summary!J22": 15133.3084673642
+      "Forecast Summary!J23": -5893.342117578661
 
   - id: dashboard-breakeven
     narration: >-
@@ -112,7 +112,7 @@ beats:
       - {"on": {word: Breakeven}, do: move, cell: "Dashboard!F8"}
       - {"on": {word: Total}, do: move, cell: "Dashboard!J8"}
     expect:
-      "Dashboard!J8": 118029.44
+      "Dashboard!J8": 118029.440918366
       "Forecast Summary!K33": 0.0
       "Forecast Summary!K34": 1.0
 
@@ -127,7 +127,7 @@ beats:
       - {"on": {word: Below, nth: 1}, do: scroll, to: "Dashboard!A20"}
       - {"on": {word: dips}, do: move, cell: "Dashboard!J30"}
       - {"on": {word: bottoms}, do: move, cell: "Dashboard!J40"}
-    expect: {"Dashboard!J30": -5893.34, "Dashboard!J40": -118029.44}
+    expect: {"Dashboard!J30": -5893.342117578661, "Dashboard!J40": -118029.440918366}
 
   # ---- Financing Inputs -------------------------------------------------------------------
   - id: financing
@@ -287,7 +287,7 @@ beats:
       - {"on": {word: month, nth: 1}, do: move, cell: "Forecast Summary!A17"}
       - {"on": {word: financing}, do: move, cell: "Forecast Summary!F17"}
       - {"on": {word: positive}, do: move, cell: "Forecast Summary!I17"}
-    expect: {"Forecast Summary!F17": 125000.0, "Forecast Summary!I17": 94353.32}
+    expect: {"Forecast Summary!F17": 125000.0, "Forecast Summary!I17": 94353.3193598895}
 
   - id: forecast-breakeven
     narration: >-
@@ -303,8 +303,8 @@ beats:
       - {"on": {word: covers}, do: move, cell: "Forecast Summary!H34"}
       - {"on": {word: flips}, do: move, cell: "Forecast Summary!K34"}
     expect:
-      "Forecast Summary!J33": 6970.56
-      "Forecast Summary!H34": 1143.41
+      "Forecast Summary!J33": 6970.559081633678
+      "Forecast Summary!H34": 1143.406028993667
       "Forecast Summary!K33": 0.0
       "Forecast Summary!K34": 1.0
       "Forecast Summary!K41": 1.0
@@ -343,8 +343,8 @@ beats:
     expect:
       "Dashboard!E3": "Pessimistic"
       "Dashboard!B5": 18.0
-      "Forecast Summary!J23": 27863.99
-      "Forecast Summary!J24": -2261.0
+      "Forecast Summary!J23": 27863.9947294528
+      "Forecast Summary!J24": -2261.00004187179
 
   - id: dashboard-pessimistic-capital
     narration: >-
@@ -358,7 +358,7 @@ beats:
       - {"on": {word: Total}, do: move, cell: "Dashboard!J8"}
     expect:
       "Dashboard!F8": "Not in forecast"
-      "Dashboard!J8": 311996.42
+      "Dashboard!J8": 311996.420905639
 
   - id: close
     narration: >-
