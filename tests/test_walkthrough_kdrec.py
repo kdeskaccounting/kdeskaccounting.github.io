@@ -1,0 +1,163 @@
+"""kdrec: argument building is pure; everything that touches the screen is live-only.
+
+Live tests need Screen Recording + Accessibility for the terminal app and run only with
+KDESK_LIVE_MAC=1.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+import pytest
+
+from walkthrough import kdrec
+
+live = pytest.mark.skipif(os.environ.get("KDESK_LIVE_MAC") != "1",
+                          reason="live Mac test: set KDESK_LIVE_MAC=1")
+
+
+# ---- pure ---------------------------------------------------------------------------------
+
+def test_args_for_move():
+    assert kdrec.args_for_move(100, 200.5, 350) == [
+        "move", "--x", "100", "--y", "200.5", "--ms", "350"]
+
+
+def test_args_for_move_rejects_negative_duration():
+    with pytest.raises(ValueError):
+        kdrec.args_for_move(1, 2, -1)
+
+
+def test_args_for_type_defaults_to_9_cps():
+    assert kdrec.args_for_type("5.25") == ["type", "--text", "5.25", "--cps", "9"]
+
+
+def test_args_for_type_rejects_empty_text():
+    with pytest.raises(ValueError):
+        kdrec.args_for_type("")
+
+
+def test_args_for_key_normalises_combo():
+    assert kdrec.args_for_key("Cmd+Opt+R") == ["key", "--combo", "cmd+opt+r"]
+
+
+@pytest.mark.parametrize("combo", ["", "cmd+", "hyper+r", "cmd+opt"])
+def test_args_for_key_rejects_bad_combo(combo):
+    with pytest.raises(ValueError):
+        kdrec.args_for_key(combo)
+
+
+def test_args_for_record():
+    assert kdrec.args_for_record("Book1", 60, "/tmp/x.mov") == [
+        "record", "--title-contains", "Book1", "--fps", "60", "--out", "/tmp/x.mov"]
+
+
+def test_args_for_click():
+    assert kdrec.args_for_click() == ["click"]
+
+
+def test_run_parses_json_and_raises_on_error(tmp_path):
+    fake = tmp_path / "fake"
+    fake.write_text("#!/bin/sh\n"
+                    "if [ \"$1\" = ok ]; then echo '{\"a\": 1}'; exit 0; fi\n"
+                    "echo '{\"error\": \"nope\"}'; exit 2\n")
+    fake.chmod(0o755)
+    assert kdrec.run("ok", binary=str(fake)) == {"a": 1}
+    with pytest.raises(kdrec.KdrecError, match="nope"):
+        kdrec.run("bad", binary=str(fake))
+
+
+def test_frame_for_host_time_uses_first_pts_on_host_clock():
+    # frame n shows host time first_pts + n/fps; arrival (started_host_time) trails by ~1 frame
+    start = {"started_host_time": 1000.017, "first_pts": 1000.0}
+    assert kdrec.frame_for_host_time(1000.5, start, fps=60) == 30
+    assert kdrec.frame_for_host_time(999.0, start, fps=60) == -60
+
+
+def test_frame_for_host_time_falls_back_when_pts_not_host_clock():
+    start = {"started_host_time": 1000.0, "first_pts": 55.5}
+    assert kdrec.frame_for_host_time(1000.5, start, fps=60) == 30
+
+
+def test_build_command_uses_required_frameworks():
+    cmd = kdrec.build_command("/src/kdrec.swift", "/out/kdrec")
+    assert cmd[0] == "swiftc" and "-O" in cmd
+    for fw in ("ScreenCaptureKit", "AVFoundation", "AppKit"):
+        i = cmd.index(fw)
+        assert cmd[i - 1] == "-framework"
+    assert cmd[-2:] == ["-o", "/out/kdrec"] or cmd[cmd.index("-o") + 1] == "/out/kdrec"
+
+
+def test_bin_path_is_under_gitignored_build():
+    assert kdrec.BIN.parts[-4:] == ("build", "walkthrough", "bin", "kdrec")
+    assert kdrec.BIN.parent.parent.parent.parent.name == "video"
+
+
+needs_swiftc = pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("swiftc"),
+                                  reason="needs macOS + swiftc")
+
+
+@needs_swiftc
+def test_built_binary_now_and_argument_errors():
+    # Harmless: `now` and argument validation touch no screen, input or permission.
+    kdrec.build()
+    assert kdrec.now() > 0
+    with pytest.raises(kdrec.KdrecError, match="unknown modifier"):
+        kdrec.run("key", "--combo", "hyper+r")
+    with pytest.raises(kdrec.KdrecError, match="missing --y"):
+        kdrec.run("move", "--x", "1")
+    with pytest.raises(kdrec.KdrecError, match="unknown subcommand"):
+        kdrec.run("bogus")
+
+
+# ---- live ---------------------------------------------------------------------------------
+
+@live
+def test_now_monotonic():
+    kdrec.build()
+    a = kdrec.now()
+    b = kdrec.now()
+    assert b > a > 0
+
+
+@live
+def test_front_reports_finder_when_frontmost():
+    kdrec.build()
+    subprocess.run(["osascript", "-e", 'tell application "Finder" to activate'], check=True)
+    time.sleep(1.0)
+    f = kdrec.run("front")
+    assert f["app"] == "com.apple.finder"
+    assert isinstance(f["windows"], list)
+
+
+@live
+def test_record_two_seconds_of_textedit_window(tmp_path):
+    kdrec.build()
+    marker = f"kdrec-test-{os.getpid()}"
+    doc = tmp_path / f"{marker}.txt"
+    doc.write_text("kdrec live test\n")
+    subprocess.run(["open", "-a", "TextEdit", str(doc)], check=True)
+    time.sleep(2.0)
+    out = tmp_path / "t.mov"
+    try:
+        rec = kdrec.Recording(marker, 60, str(out))
+        start = rec.start()
+        assert start["started_host_time"] > 0 and "first_pts" in start
+        time.sleep(2.0)
+        stop = rec.stop()
+        assert stop["frames"] > 0
+    finally:
+        subprocess.run(["osascript", "-e",
+                        f'tell application "TextEdit" to close (every document whose name '
+                        f'contains "{marker}") saving no'], check=False)
+    assert out.exists()
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+         "stream=r_frame_rate,avg_frame_rate:format=duration", "-of", "json", str(out)],
+        capture_output=True, text=True, check=True)
+    info = json.loads(probe.stdout)
+    assert abs(float(info["format"]["duration"]) - 2.0) <= 0.2
+    num, den = info["streams"][0]["r_frame_rate"].split("/")
+    assert abs(int(num) / int(den) - 60) < 0.5
