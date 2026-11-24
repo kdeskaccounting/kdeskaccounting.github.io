@@ -278,6 +278,11 @@ def script_scroll_to(ref, name):
     return _tell(*lines)
 
 
+def script_scroll_state(name):
+    """{scroll row, scroll column} of the active window (the scrolling pane's top-left)."""
+    return _tell("return {scroll row of active window, scroll column of active window}")
+
+
 def script_grid_signature(name):
     """The active window's usable (grid) area in points. An in-window message bar
     (Protected View, update links, sign-in) takes height from it, shifting the grid."""
@@ -705,6 +710,12 @@ def workbook_name():
 
 def grid_signature():
     return tuple(parse_numbers(osascript(script_grid_signature(_name()))))
+
+
+def scroll_state():
+    """(scroll row, scroll column) of the active window: changes whenever the sheet scrolls,
+    including side effects (Enter, arrow keys, selecting a range)."""
+    return tuple(int(v) for v in parse_numbers(osascript(script_scroll_state(_name()))))
 
 
 def scroll_to(ref):

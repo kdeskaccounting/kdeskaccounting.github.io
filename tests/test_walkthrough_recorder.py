@@ -100,6 +100,10 @@ class FakeExcel:
     def grid_signature(self):
         return self.sigs.pop(0) if self.sigs else (1400.0, 700.0)
 
+    def scroll_state(self):
+        self.log.append(("scroll_state",))
+        return (1, 1)
+
     def active_sheet(self):
         return self.active
 
@@ -404,6 +408,10 @@ class ScrollingExcel(FakeExcel):
         self.log.append(("scroll", ref))
         self.scroll_row = int("".join(ch for ch in ref.split("!")[-1] if ch.isdigit()))
 
+    def scroll_state(self):
+        self.log.append(("scroll_state",))
+        return (self.scroll_row, 1)
+
 
 def test_rects_remeasured_after_scroll(tmp_path):
     clock = Clock()
@@ -425,6 +433,48 @@ def test_rects_remeasured_after_scroll(tmp_path):
                                           "rect": [128.0, 280.0, 128.0, 40.0]}]
     rows = read_events(tmp_path)
     assert rows[1]["actual_end"] == pytest.approx(c11[1]["from_t"])
+
+
+def test_side_effect_scroll_is_remeasured_and_still_view_is_not(tmp_path):
+    clock = Clock()
+    ex = ScrollingExcel()
+
+    def enter_scrolls(kd, args):
+        if args[0] == "key" and args[2] == "return":
+            ex.scroll_row = 5                        # Enter moved the selection off-screen
+
+    kd = FakeKdrec(clock, on_action=enter_scrolls)
+    events = [{"t": 1.0, "beat": "b1", "index": 0, "do": "select", "cell": "Setup!C11"},
+              {"t": 2.0, "beat": "b1", "index": 1, "do": "type", "text": "5", "enter": True},
+              {"t": 3.0, "beat": "b1", "index": 2, "do": "key", "combo": "cmd+c"}]
+    recorder.run(events, excel=ex, kdrec=kd, out_dir=str(tmp_path / "out"),
+                 clock=clock.now, sleep=clock.sleep, kill_file=str(tmp_path / "STOP"),
+                 refs=["Setup!C11"])
+    rows = read_events(tmp_path)
+    c11 = json.loads((tmp_path / "out" / "rects.json").read_text())["refs"]["Setup!C11"]
+    assert [e["from_t"] for e in c11] == [0.0, pytest.approx(rows[1]["actual_end"])]
+    assert c11[1]["rect"][1] == (200.0 + 120.0 - 60.0) * 2      # row 11 with scroll row 5
+    # no scroll on the select or the key: no measuring rect call after those actions
+    rect_calls = [c for c in ex.log if c[0] == "rect"]
+    assert len(rect_calls) == 3      # before capture, the select's own target, after Enter
+    assert ex.log.count(("scroll_state",)) == 4                  # baseline + one per action
+
+
+def test_no_scroll_no_extra_rect_calls(tmp_path):
+    clock = Clock()
+    ex = ScrollingExcel()
+    events = [{"t": 1.0, "beat": "b1", "index": 0, "do": "move", "cell": "Setup!D5"},
+              {"t": 2.0, "beat": "b1", "index": 1, "do": "key", "combo": "cmd+c"}]
+    recorder.run(events, excel=ex, kdrec=FakeKdrec(clock), out_dir=str(tmp_path / "out"),
+                 clock=clock.now, sleep=clock.sleep, kill_file=str(tmp_path / "STOP"),
+                 refs=["Setup!C11"])
+    assert [c for c in ex.log if c[0] == "rect"] == [("rect", "Setup!C11"), ("rect", "Setup!D5")]
+
+
+def test_script_scroll_state_reads_row_and_column():
+    from walkthrough import excel
+    s = excel.script_scroll_state(WB)
+    assert "scroll row of active window" in s and "scroll column of active window" in s
 
 
 # ---- minors: kill file during waits, hidden titles, rehearse_stage abort ---------------------

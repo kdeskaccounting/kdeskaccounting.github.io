@@ -16,7 +16,8 @@ capture is invalid. Each action appends {event_index, target_t, actual_start, ac
 to events.jsonl, on the kdrec host clock relative to the first captured frame (first_pts).
 It also writes record.json (kdrec start/stop info) and rects.json (R6/R15): every ref the
 spec uses -> [{from_t, rect}] in captured-window PIXELS, measured before capture for the
-starting sheet, when a sheet is first activated, and after every scroll.
+starting sheet, when a sheet is first activated, and after any action that changed the
+active window's scroll row/column (explicit scroll or a side effect such as Enter).
 
 Rehearse: no capture, no waits (a short settle between actions). Returns {beat_id: {ref: value}}
 for every expect, read after that beat's actions (R14). Same safety checks.
@@ -206,6 +207,7 @@ def run(events, *, excel, kdrec, out_dir, rehearse=False, kill_file="build/walkt
             r.now = clock or _clock_for(kdrec)
             refs = list(dict.fromkeys(refs))
             first_rects = _measure_points(r, refs)     # before capture: no osascript on take
+            r.scroll = {r.active: tuple(excel.scroll_state())}
             rec = kdrec.Recording(_stem(r.name), CAPTURE_FPS,
                                   os.path.join(out_dir, "capture.mov"))
             start = rec.start()
@@ -301,11 +303,19 @@ def _live(r, rec, start, events, refs, end_t, first_rects):
                                   "target_t": target, "actual_start": a0 - base,
                                   "actual_end": a1 - base}) + "\n")
             log.flush()
-            if ev["do"] == "scroll" or r.active not in seen:
-                seen.add(r.active)
-                want = refs + ([ev["to"]] if ev["do"] == "scroll" and ev["to"] not in refs
-                               else [])
-                add(_measure_points(r, want), a1 - base)
+            # Re-measure the active sheet's refs when it is first activated, or when its
+            # scroll position changed: an explicit scroll, or a side effect (Enter after
+            # type, arrow/PageDown keys, extending a range selection). One osascript per
+            # non-tab action; a tab only reads it on a sheet's first activation.
+            new_sheet = r.active not in seen
+            if ev["do"] != "tab" or new_sheet:
+                st = tuple(r.excel.scroll_state())
+                if new_sheet or ev["do"] == "scroll" or st != r.scroll.get(r.active):
+                    seen.add(r.active)
+                    want = refs + ([ev["to"]] if ev["do"] == "scroll" and ev["to"] not in refs
+                                   else [])
+                    add(_measure_points(r, want), a1 - base)
+                r.scroll[r.active] = st
         if end_t is not None:
             _wait_until(r, base + float(end_t), "during the end hold")
     finally:
