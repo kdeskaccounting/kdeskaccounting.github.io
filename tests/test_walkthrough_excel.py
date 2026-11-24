@@ -686,18 +686,57 @@ def test_calibration_reports_origin_per_sheet(live_book):
     print("calibration", cals)
 
 
-def _border_matches(ref):
-    rect = excel.cell_rect(ref)
-    png, meta = excel.grab_frame()
-    scale, frame = meta["scale"], meta["window_frame"]
-    e = excel.find_selection_edges(png, expect_w_px=rect[2] * scale,
-                                   expect_h_px=rect[3] * scale)
-    want = {"left": (rect[0] - frame["x"]) * scale,
-            "top": (rect[1] - frame["y"]) * scale,
-            "right": (rect[0] + rect[2] - frame["x"]) * scale,
-            "bottom": (rect[1] + rect[3] - frame["y"]) * scale}
+def _border_matches(ref, e=None, want=None):
+    """Ruling R18: Excel draws the selection border a few px outside the cell, and column
+    widths round on screen, so the detected border and cell_rect agree only approximately.
+    Pass: cell_rect's centre lies inside the detected border AND every edge is within 6 px
+    (12 px past column J or row 30, where rounding drift accumulates), at 2x. With e/want
+    given (frame-pixel edges) it only judges; otherwise it captures live."""
+    if e is None:
+        rect = excel.cell_rect(ref)
+        png, meta = excel.grab_frame()
+        scale, frame = meta["scale"], meta["window_frame"]
+        e = excel.find_selection_edges(png, expect_w_px=rect[2] * scale,
+                                       expect_h_px=rect[3] * scale)
+        want = {"left": (rect[0] - frame["x"]) * scale,
+                "top": (rect[1] - frame["y"]) * scale,
+                "right": (rect[0] + rect[2] - frame["x"]) * scale,
+                "bottom": (rect[1] + rect[3] - frame["y"]) * scale}
+    cell = excel.parse_ref(ref)[1].split(":")[0].replace("$", "")
+    col_letters = re.match(r"[A-Z]+", cell).group(0)
+    col = 0
+    for ch in col_letters:
+        col = col * 26 + ord(ch) - 64
+    row = int(cell[len(col_letters):])
+    tol = 12 if col > 10 or row > 30 else 6
+    cx, cy = (want["left"] + want["right"]) / 2, (want["top"] + want["bottom"]) / 2
+    assert e["left"] < cx < e["right"] and e["top"] < cy < e["bottom"], (ref, e, want)
     for k in want:
-        assert abs(e[k] - want[k]) <= 2, (ref, k, e, want)
+        assert abs(e[k] - want[k]) <= tol, (ref, k, tol, e, want)
+
+
+@pytest.mark.parametrize("ref, delta, ok", [
+    ("'Lease Schedule'!B4", {"left": -5, "top": -2}, True),       # live run 3, near cell
+    ("'Lease Schedule'!M40", {"left": 6, "right": 9, "bottom": 7}, True),   # far: 12 px
+    ("Dashboard!B5", {"top": -7}, False),                          # near cell, past 6 px
+    ("Setup!L5", {"right": 11}, True),                             # beyond column J
+    ("Setup!C31", {"bottom": 13}, False),
+])
+def test_border_matches_tolerance_r18(ref, delta, ok):
+    want = {"left": 200.0, "top": 300.0, "right": 360.0, "bottom": 350.0}
+    e = {k: v + delta.get(k, 0) for k, v in want.items()}
+    if ok:
+        _border_matches(ref, e, want)
+    else:
+        with pytest.raises(AssertionError):
+            _border_matches(ref, e, want)
+
+
+def test_border_matches_requires_centre_inside():
+    want = {"left": 200.0, "top": 300.0, "right": 210.0, "bottom": 310.0}   # tiny rect
+    e = {"left": 211.0, "top": 300.0, "right": 214.0, "bottom": 310.0}      # edges within 12
+    with pytest.raises(AssertionError):
+        _border_matches("Setup!M40", e, want)
 
 
 @live
