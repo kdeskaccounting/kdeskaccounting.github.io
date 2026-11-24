@@ -86,6 +86,44 @@ def _stem(name):
     return os.path.splitext(name)[0]
 
 
+# While ScreenCaptureKit records, macOS adds a layer-0 window titled exactly "Window" (about
+# 66x20 pt over the captured window's traffic lights), reported under Excel's pid and listed
+# FIRST by `kdrec front`. It is the system capture indicator (R19).
+INDICATOR_TITLE = "Window"
+INDICATOR_MAX = (120.0, 40.0)    # pt, w x h
+INDICATOR_STRIP = 40.0           # pt: must lie inside the workbook window's top strip
+
+
+def _is_indicator(w, wb):
+    if (w.get("title") or "") != INDICATOR_TITLE or wb is None:
+        return False
+    b, r = w.get("bounds") or {}, wb.get("bounds") or {}
+    try:
+        x, y, ww, hh = (float(b[k]) for k in ("x", "y", "w", "h"))
+        rx, ry, rw = float(r["x"]), float(r["y"]), float(r["w"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return (ww <= INDICATOR_MAX[0] and hh <= INDICATOR_MAX[1]
+            and rx <= x and x + ww <= rx + rw and ry <= y and y + hh <= ry + INDICATOR_STRIP)
+
+
+def strip_capture_indicator(front, name):
+    """(front without the capture indicator, whether one was removed). When the indicator
+    was the frontmost layer-0 window, the next layer-0 window supplies `title`/`bounds`.
+    Anything else titled "Window" (too big, elsewhere) is kept, so it still aborts."""
+    wins = front.get("windows") or []
+    wb = next((w for w in wins if (w.get("title") or "") in (name, _stem(name))), None)
+    kept = [w for w in wins if not _is_indicator(w, wb)]
+    if len(kept) == len(wins):
+        return front, False
+    out = dict(front, windows=kept)
+    if (front.get("title") or "") == INDICATOR_TITLE:
+        top = next((w for w in kept if w.get("layer", 0) == 0), None)
+        out["title"] = top.get("title") if top else ""
+        out["bounds"] = top.get("bounds") if top else {}
+    return out, True
+
+
 # ---- the run --------------------------------------------------------------------------------
 
 class _Run:
@@ -104,7 +142,7 @@ class _Run:
 
     def check(self, what):
         self.check_kill(what)
-        f = self.kdrec.run("front")
+        f, indicator = strip_capture_indicator(self.kdrec.run("front"), self.name)
         if not f.get("titles_visible", True):
             raise RunAborted(f"window titles are hidden ({what}): grant Screen Recording to "
                              "the terminal that runs kdrec (Stephen clicks Allow)")
@@ -124,6 +162,9 @@ class _Run:
             raise RunAborted(f"workbook window moved or resized ({what}): {b}, "
                              f"started at {self.bounds}")
         dlg = self.excel.dialog_present()
+        if dlg == INDICATOR_TITLE and indicator:
+            # dialog_present read its own front, indicator included: judge our filtered one
+            dlg = self.excel.dialog_from_front(f, self.name)
         if dlg:
             raise RunAborted(f"unexpected window ({what}): Excel shows {dlg!r}")
         sig = tuple(float(v) for v in self.excel.grid_signature())

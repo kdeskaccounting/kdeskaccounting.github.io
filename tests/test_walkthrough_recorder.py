@@ -104,6 +104,10 @@ class FakeExcel:
         self.log.append(("scroll_state",))
         return (1, 1)
 
+    def dialog_from_front(self, front, name):
+        from walkthrough import excel
+        return excel.dialog_from_front(front, name)
+
     def active_sheet(self):
         return self.active
 
@@ -349,6 +353,75 @@ def test_front_title_without_extension_is_accepted(tmp_path):
     f["title"] = "kdesk-wt-abc123-Book"
     kd.fronts = [f] * 4
     live(tmp_path, kd=kd)
+
+
+# ---- R19: the ScreenCaptureKit capture indicator ------------------------------------------
+
+def _recording_front(kd, extra):
+    """What `kdrec front` reports during capture: `extra` windows first, then the workbook."""
+    f = kd.front_ok()
+    wins = list(extra) + f["windows"]
+    f["windows"] = wins
+    top = next(w for w in wins if w["layer"] == 0)
+    f["title"], f["bounds"] = top["title"], dict(top["bounds"])
+    return f
+
+
+INDICATOR = {"title": "Window", "layer": 0, "bounds": {"x": 45.0, "y": 63.0, "w": 66.0, "h": 20.0}}
+
+
+def _run_with_indicator(tmp_path, extra, dialogs=None):
+    clock = Clock()
+    kd = FakeKdrec(clock)
+    kd.fronts = [kd.front_ok()] + [_recording_front(kd, extra)] * 3
+    # dialog_present reads its own front: during capture it sees the indicator first
+    ex = FakeExcel(dialogs=dialogs if dialogs is not None else [None] + ["Window"] * 3)
+    return live(tmp_path, kd=kd, ex=ex)
+
+
+def test_capture_indicator_is_ignored(tmp_path):
+    res, kd, ex = _run_with_indicator(tmp_path, [INDICATOR])
+    assert res["events"] == 3
+    assert not (tmp_path / "out" / "ABORTED").exists()
+
+
+def test_big_window_titled_window_aborts(tmp_path):
+    big = {"title": "Window", "layer": 0, "bounds": {"x": 300.0, "y": 300.0, "w": 300.0, "h": 200.0}}
+    with pytest.raises(recorder.RunAborted, match="'Window'"):
+        _run_with_indicator(tmp_path, [big])
+
+
+def test_window_outside_title_strip_aborts(tmp_path):
+    low = {"title": "Window", "layer": 0, "bounds": {"x": 45.0, "y": 400.0, "w": 66.0, "h": 20.0}}
+    with pytest.raises(recorder.RunAborted, match="'Window'"):
+        _run_with_indicator(tmp_path, [low])
+
+
+def test_indicator_plus_real_dialog_aborts(tmp_path):
+    dlg = {"title": "Microsoft AutoRecover", "layer": 0,
+           "bounds": {"x": 500.0, "y": 300.0, "w": 400.0, "h": 200.0}}
+    with pytest.raises(recorder.RunAborted, match="Microsoft AutoRecover"):
+        _run_with_indicator(tmp_path, [INDICATOR, dlg])
+
+
+def test_indicator_plus_higher_layer_dialog_aborts(tmp_path):
+    # a sheet/dialog on another layer: front title resolves to the workbook, the dialog check
+    # (re-judged on the filtered front) still names it
+    dlg = {"title": "Update Links", "layer": 8,
+           "bounds": {"x": 500.0, "y": 300.0, "w": 400.0, "h": 200.0}}
+    with pytest.raises(recorder.RunAborted, match="Update Links"):
+        _run_with_indicator(tmp_path, [INDICATOR, dlg])
+
+
+def test_strip_capture_indicator_pure():
+    f = {"app": "com.microsoft.Excel", "title": "Window", "bounds": INDICATOR["bounds"],
+         "windows": [INDICATOR, {"title": "kdesk-wt-abc123-Book", "layer": 0,
+                                 "bounds": dict(FRAME)}]}
+    out, stripped = recorder.strip_capture_indicator(f, WB)
+    assert stripped and out["title"] == "kdesk-wt-abc123-Book" and out["bounds"] == FRAME
+    assert [w["title"] for w in out["windows"]] == ["kdesk-wt-abc123-Book"]
+    plain, stripped = recorder.strip_capture_indicator({"title": WB, "windows": []}, WB)
+    assert not stripped and plain["title"] == WB
 
 
 # ---- R6: rects.json -------------------------------------------------------------------------
