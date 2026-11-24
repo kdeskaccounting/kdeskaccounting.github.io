@@ -518,6 +518,9 @@ def main(argv=None, record=None, rehearse=None, proof=None):
     c = sub.add_parser("compose")
     c.add_argument("--spec", required=True)
     sub.add_parser("verify").add_argument("--spec", required=True)
+    rd = sub.add_parser("review-doc", help="Stephen's G2 script: actions inline, frozen values")
+    rd.add_argument("--spec", required=True)
+    rd.add_argument("--out", help="default: build/walkthrough/<slug>/review.md")
     p = sub.add_parser("proof")
     p.add_argument("--spec", help="take source/product/end card from this walkthrough.yaml")
     p.add_argument("--price", help="end-card price for the proof only (default: live Gumroad)")
@@ -530,6 +533,10 @@ def main(argv=None, record=None, rehearse=None, proof=None):
         return compose_stage(a.spec)
     if a.cmd == "verify":
         return verify_stage(a.spec)
+    if a.cmd == "review-doc":
+        from walkthrough import review_doc
+        print(f"review doc -> {review_doc.write(a.spec, BUILD, out=a.out)}")
+        return 0
     if a.cmd == "proof":
         if not (a.mac_free or a.compose_only):
             print(MAC_FREE_MSG, file=sys.stderr)
