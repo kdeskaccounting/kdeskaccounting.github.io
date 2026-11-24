@@ -70,7 +70,7 @@ def say_test(run=subprocess.run, resolve=None, out_root=None, play=True):
     sp = root / "say-test.yaml"
     sp.write_text(yaml.safe_dump({"scenes": [{"narration": SAY_TEXT}],
                                   "tts": {"provider": "elevenlabs",
-                                          "model": "eleven_multilingual_v2"}},
+                                          "model": "eleven_v4"}},
                                  allow_unicode=True), encoding="utf-8")
     vid = (resolve or voice.voice_id)("Stephen – Park Detective")
     res = run([sys.executable, str(NARRATE), "--spec", str(sp), "--out", str(root),

@@ -13,7 +13,7 @@ source_md5: 1853a0181700af2338a61b3e67bae06f     # the file Gumroad served on 20
 workbook_name: ASC 842 Lease Accounting Workbook.xlsx
 window: {width: 1440, height: 860, zoom: 125}     # R17: Excel clamps the height to 860
 voice_name: "Stephen – Park Detective"
-tts: {provider: elevenlabs, model: eleven_multilingual_v2}
+tts: {provider: elevenlabs, model: eleven_v4}     # Stephen 2026-11-24: v4, the model his clone was trained on
 end_card: {price_from_gumroad: phxigq, url: kdeskaccounting.com/templates/asc842}
 
 beats:
