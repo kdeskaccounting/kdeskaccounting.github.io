@@ -67,6 +67,8 @@ def dst_of_src(segments, a):
 
 
 def check_sync(events, segments, tol_s=TOL_S):
+    """Checks the re-timed PLAN (retime segments), not decoded pixels: where each action's
+    recorded start lands on the target timeline versus its target_t."""
     fails = []
     for ev in events:
         i = ev["event_index"]
@@ -110,21 +112,36 @@ def mask_rect_out(mask, cam, win_w, win_h):
 
 
 def scan_mask(out_mp4, keys, mask, offset, win_w, win_h, var_max=MASK_VAR_MAX):
+    """Body frames whose account rect is not a flat fill. Skipped: the title/end card
+    frames, the title crossfade (the first XFADE_S of the body when there is a title card)
+    and anything past the keys' end (the end-card blend). The rect's edges that coincide
+    with the window's own edges are inset by the compositor's rounded-corner radius (scaled
+    by the camera) so the backdrop showing in the corner is not read as unmasked."""
     import numpy as np
+    from . import compose
     w, h, _ = _probe(out_mp4)
     p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(out_mp4), "-f", "rawvideo",
                           "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
     size, bad, n = w * h * 3, [], 0
     end_t = keys[-1][0]
+    n_x = camera.frame_count(compose.XFADE_S, FPS) if offset > 0 else 0
+    mx, my, mw, mh = (float(v) for v in mask["rect"])
+    at_right, at_top = mx + mw >= win_w - 1e-6, my <= 1e-6
+    at_left, at_bottom = mx <= 1e-6, my + mh >= win_h - 1e-6
     while True:
         buf = p.stdout.read(size)
         if len(buf) < size:
             break
-        t = n / FPS - offset
-        if 0 <= t <= end_t:
-            x0, y0, x1, y1 = mask_rect_out(mask, camera.at(keys, t), win_w, win_h)
-            xa, ya = max(0, int(math.ceil(x0)) + MASK_INSET_PX), max(0, int(math.ceil(y0)) + MASK_INSET_PX)
-            xb, yb = min(w, int(x1) - MASK_INSET_PX), min(h, int(y1) - MASK_INSET_PX)
+        k = int(round(n - offset * FPS))          # body frame index
+        if 0 <= k and k >= n_x and k / FPS < end_t - 1e-6:
+            cam = camera.at(keys, k / FPS)
+            x0, y0, x1, y1 = mask_rect_out(mask, cam, win_w, win_h)
+            corner = compose.CORNER_OUT_PX * cam[0] + MASK_INSET_PX
+            pad = MASK_INSET_PX
+            xa = max(0, int(math.ceil(x0 + (corner if at_left else pad))))
+            ya = max(0, int(math.ceil(y0 + (corner if at_top else pad))))
+            xb = min(w, int(x1 - (corner if at_right else pad)))
+            yb = min(h, int(y1 - (corner if at_bottom else pad)))
             if xb > xa and yb > ya:
                 crop = np.frombuffer(buf, np.uint8).reshape(h, w, 3)[ya:yb, xa:xb].astype(float)
                 if crop.reshape(-1, 3).var(axis=0).max() > var_max:
@@ -181,7 +198,11 @@ def check_loudness(path):
 # ---- numbers ----------------------------------------------------------------------------------
 
 _REF = re.compile(r"\b(?:[A-Za-z_ ]+!)?\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?\b")
-_NUM = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?%?")
+# A citation, not a value: "ASC 842", "ASC 842-20-55-11", "ASU 2016-02", or a bare 340-40.
+_CITE = re.compile(r"\b(?:ASC|ASU|IFRS|IAS|FAS)\s*\d[\d\-.]*|\b\d{3,4}(?:-\d+)+\b")
+_NUM = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)(%?)(?:\s*(thousand|million|billion)\b|([kKmMbB])\b)?")
+_MAG = {"thousand": 1e3, "million": 1e6, "billion": 1e9,
+        "k": 1e3, "m": 1e6, "b": 1e9}
 
 
 def _as_float(v):
@@ -207,25 +228,43 @@ def _flatten(node):
 
 
 def _known(*sources):
+    """Absolute values (copy says "down 3,500" for -3500); x100 too, for percent copy."""
     vals = []
     for src in sources:
         for v in _flatten(src or {}):
             f = _as_float(v)
             if f is not None:
-                vals += [f, f * 100.0]            # 0.0525 is also "5.25" percent
+                vals += [abs(f), abs(f) * 100.0]
     return vals
+
+
+def _tokens(text):
+    """[(token text, candidate values)] for the digit tokens in `text`, citations and cell
+    refs removed; "12.5 million" -> 12,500,000 (and the bare 12.5 as a fallback)."""
+    out = []
+    for m in _NUM.finditer(_CITE.sub(" ", _REF.sub(" ", text or ""))):
+        f = _as_float(m.group(1).rstrip(","))
+        if f is None:
+            continue
+        word = (m.group(3) or m.group(4) or "").lower()
+        cands = [f * _MAG[word], f] if word else [f]
+        out.append((m.group(0).strip(), cands))
+    return out
 
 
 def check_numbers(spec, frozen, readback=None):
     known = _known(frozen, readback)
+    # digits in the product / workbook name are part of the product, not a claimed value
+    for key in ("product", "workbook_name"):
+        known += [float(x) for x in re.findall(r"\d+", str(spec.get(key) or ""))]
     fails = []
     for beat in spec.get("beats", []):
         texts = [("narration", beat.get("narration")),
                  ("caption", (beat.get("caption") or {}).get("text"))]
         for kind, text in texts:
-            for tok in _NUM.findall(_REF.sub(" ", text or "")):
-                f = _as_float(tok)
-                if f is None or not any(math.isclose(f, k, rel_tol=1e-9, abs_tol=1e-9) for k in known):
+            for tok, cands in _tokens(text):
+                if not any(math.isclose(c, k, rel_tol=1e-9, abs_tol=1e-9)
+                           for c in cands for k in known):
                     fails.append(f"numbers: '{tok}' in {kind} of beat {beat.get('id')} is not in "
                                  "frozen.json or the workbook read-back")
     return fails

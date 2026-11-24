@@ -484,13 +484,18 @@ def verify_stage(spec_path, out_root=None, mask_path=None):
         if not need.exists():
             print(f"refusing: {need} missing - run `compose` first", file=sys.stderr)
             return 2
+    off_path = compose.offset_path(out)
+    if not off_path.exists():
+        print(f"refusing: {off_path} missing - re-run `compose` (it records the title-card "
+              "offset)", file=sys.stderr)
+        return 2
     segs = _segments(rec)
     rects = json.loads((rec / "rects.json").read_text(encoding="utf-8"))
     keys = camera.keyframes(spec, str(audio), rects, segments=segs)
     fz = root / "frozen.json"
     res = verify.run(str(out), _read_events(rec / "events.jsonl"), segs, spec,
                      json.loads(mask_path.read_text(encoding="utf-8")), keys=keys,
-                     offset=compose.TITLE_S,
+                     offset=json.loads(off_path.read_text(encoding="utf-8"))["offset"],
                      frozen=json.loads(fz.read_text(encoding="utf-8")) if fz.exists() else {},
                      contact_png=str(root / "contact-sheet.png"))
     for f in res["failures"]:

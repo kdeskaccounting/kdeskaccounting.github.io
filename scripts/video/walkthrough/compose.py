@@ -410,6 +410,12 @@ def default_workers():
     return max(1, min(6, (os.cpu_count() or 2) - 2))
 
 
+def offset_path(out_mp4):
+    """Sidecar holding render's `offset` (body t=0 -> output time)."""
+    p = pathlib.Path(out_mp4)
+    return p.with_name(p.stem + ".offset.json")
+
+
 def render(rec_mov, segments, keys, captions, spec, out_mp4, *, mask=None, photo=PHOTO,
            title_png=None, end_png=None, duration=None, audio_dir=None, bed=None,
            workers=None, log=print):
@@ -437,10 +443,14 @@ def render(rec_mov, segments, keys, captions, spec, out_mp4, *, mask=None, photo
     workers = default_workers() if workers is None else int(workers)
     video = out_mp4.with_name(out_mp4.stem + ".video.mp4")
     try:
-        return _encode(w=w, h=h, photo=photo, captions=captions, mask=mask, workers=workers,
-                       video=video, rec_mov=rec_mov, segments=segments, keys=keys,
-                       title=title, end=end, n_title=n_title, n_body=n_body, n_end=n_end,
-                       n_x=n_x, out_mp4=out_mp4, audio_dir=audio_dir, bed=bed, log=log)
+        res = _encode(w=w, h=h, photo=photo, captions=captions, mask=mask, workers=workers,
+                      video=video, rec_mov=rec_mov, segments=segments, keys=keys,
+                      title=title, end=end, n_title=n_title, n_body=n_body, n_end=n_end,
+                      n_x=n_x, out_mp4=out_mp4, audio_dir=audio_dir, bed=bed, log=log)
+        # verify reads the offset the render actually applied (title card length)
+        offset_path(out_mp4).write_text(json.dumps({"offset": res["offset"]}) + "\n",
+                                        encoding="utf-8")
+        return res
     except BaseException:
         if out_mp4.exists():        # a partial (or stale) output never looks like a result
             out_mp4.unlink()
