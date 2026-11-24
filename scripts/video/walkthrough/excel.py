@@ -1,0 +1,574 @@
+"""Drive real Microsoft Excel for Mac through osascript, on a TEMP COPY of a pinned workbook.
+
+The safety contract: open_copy() checks the source MD5, copies it into a fresh
+`<tmp>/kdesk-wt-*/` directory and opens only that copy; every path handed to Excel or deleted
+afterwards goes through assert_temp(), which refuses anything outside such a directory (and
+names the original-workbook folders explicitly). close_no_save() always closes `saving no`.
+
+Geometry: cell_rect() is AppleScript range geometry (sheet points) x zoom/100 plus a grid
+origin in global screen points, calibrated once per run by selecting A1 and finding its green
+selection border in one captured frame (calibrate()).
+
+Pure parts (guards, script builders, parsers, geometry, border detection) are unit-tested;
+anything that runs osascript or kdrec is live-only. Stdlib at module top; PIL/numpy are
+imported inside the functions that need them.
+"""
+import hashlib
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass
+
+from . import kdrec
+
+EXCEL_APP = "Microsoft Excel"
+EXCEL_BUNDLE = "com.microsoft.Excel"
+TEMP_PREFIX = "kdesk-wt-"
+
+# Folders that hold ORIGINAL workbooks. assert_temp() already refuses everything outside a
+# kdesk-wt-* temp dir; these are named so the refusal says what it caught.
+ORIGINAL_ROOTS = (
+    pathlib.Path.home() / "kdeskaccountingtemplates",
+    pathlib.Path.home() / "kdeskaccounting.github.io" / "dist" / "templates",
+)
+
+# Window top -> top of A1 in screen points. Collapsed ribbon: title/toolbar + tab row +
+# formula bar + column header, ~130-170 pt; an expanded ribbon adds ~90. Tune live.
+RIBBON_EXPANDED_ABOVE_PT = 200.0
+DIALOG_MIN_SIDE_PT = 40          # untitled windows smaller than this are tooltips/cursors
+CALIBRATION_TOL = (4.0, 0.03)    # px, fraction: A1's measured size vs geometry x zoom x scale
+
+_state = {}                      # path, dir, name, cal (per run)
+
+
+class ExcelError(RuntimeError):
+    pass
+
+
+class SourceMismatch(ExcelError):
+    pass
+
+
+class NotATempCopy(ExcelError):
+    pass
+
+
+class AppearanceError(ExcelError):
+    pass
+
+
+class CalibrationError(ExcelError):
+    pass
+
+
+@dataclass(frozen=True)
+class Calibration:
+    origin_x: float      # global screen points of A1's top-left at scroll (1, 1)
+    origin_y: float
+    zoom: int
+
+
+# ---- source guard --------------------------------------------------------------------------
+
+def md5_file(path):
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def check_md5(path, expected):
+    got = md5_file(path)
+    if got.lower() != str(expected).lower():
+        raise SourceMismatch(f"md5 of {path} is {got}, spec pins {expected}: refusing to open")
+
+
+def _under(path, root):
+    try:
+        pathlib.Path(path).relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
+def assert_temp(path):
+    """Return the resolved path if it lies inside a `<tmp>/kdesk-wt-*/` dir; raise otherwise.
+
+    Resolves symlinks and `..` first, so neither can smuggle an original past the check.
+    """
+    real = os.path.realpath(os.path.expanduser(str(path)))
+    for root in ORIGINAL_ROOTS:
+        if _under(real, os.path.realpath(root)):
+            raise NotATempCopy(f"{path} resolves into the originals folder {root}: refusing")
+    tmp = os.path.realpath(tempfile.gettempdir())
+    if not _under(real, tmp):
+        raise NotATempCopy(f"{path} is not under the temp dir {tmp}: refusing")
+    parts = pathlib.Path(real).relative_to(tmp).parts
+    if len(parts) < 2 or not parts[0].startswith(TEMP_PREFIX):
+        raise NotATempCopy(f"{path} is not inside a {TEMP_PREFIX}* run dir under {tmp}")
+    return real
+
+
+# ---- refs and AppleScript builders (pure) --------------------------------------------------
+
+_CELLS = re.compile(r"^\$?[A-Z]{1,3}\$?[1-9]\d*(:\$?[A-Z]{1,3}\$?[1-9]\d*)?$")
+
+
+def parse_ref(ref):
+    """'Setup!C11' -> ('Setup', 'C11'); "'Lease Schedule'!B5" -> ('Lease Schedule', 'B5');
+    'c11' -> (None, 'C11')."""
+    ref = (ref or "").strip()
+    sheet = None
+    if ref.startswith("'"):
+        m = re.match(r"^'((?:[^']|'')+)'!(.*)$", ref)
+        if not m:
+            raise ValueError(f"bad cell reference {ref!r}")
+        sheet, cells = m.group(1).replace("''", "'"), m.group(2)
+    elif "!" in ref:
+        sheet, cells = ref.split("!", 1)
+        if not sheet:
+            raise ValueError(f"bad cell reference {ref!r}")
+    else:
+        cells = ref
+    cells = cells.upper()
+    if not _CELLS.match(cells):
+        raise ValueError(f"bad cell reference {ref!r}")
+    return sheet, cells
+
+
+def as_string(s):
+    return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _wb(name):
+    return f"workbook {as_string(name)}"
+
+
+def _sheet_expr(sheet, name):
+    if sheet is None:
+        return f"active sheet of {_wb(name)}"
+    return f"worksheet {as_string(sheet)} of {_wb(name)}"
+
+
+def _range_expr(ref, name):
+    sheet, cells = parse_ref(ref)
+    return f"range {as_string(cells)} of {_sheet_expr(sheet, name)}"
+
+
+def _tell(*lines):
+    body = "\n".join("    " + l for l in lines)
+    return f'tell application "{EXCEL_APP}"\n{body}\nend tell'
+
+
+def script_open(path):
+    return _tell("activate", f"open (POSIX file {as_string(path)})")
+
+
+def script_exists(name):
+    return _tell(f"exists {_wb(name)}")
+
+
+def script_value(ref, name):
+    return _tell(f"get value of {_range_expr(ref, name)}")
+
+
+def script_geometry(ref, name):
+    """{left, top, width, height} of the range, then {left, top} of the scroll cell (the
+    first visible row/column), all in sheet points. Errors if the ref's sheet isn't active:
+    the scroll position belongs to the active window."""
+    sheet, cells = parse_ref(ref)
+    lines = []
+    if sheet is not None:
+        lines.append(f"if name of active sheet is not {as_string(sheet)} then "
+                     f"error {as_string(f'sheet {sheet} is not the active sheet')}")
+    lines += [
+        f"set r to {_range_expr(ref, name)}",
+        "set sr to scroll row of active window",
+        "set sc to scroll column of active window",
+        f"set tl to get offset (range \"A1\" of {_sheet_expr(sheet, name)}) "
+        f"row offset (sr - 1) column offset (sc - 1)",
+        "return {left position of r, top of r, width of r, height of r, "
+        "left position of tl, top of tl}",
+    ]
+    return _tell(*lines)
+
+
+def script_select(ref, name, home=False):
+    sheet, cells = parse_ref(ref)
+    lines = []
+    if sheet is not None:
+        lines.append(f"activate object {_sheet_expr(sheet, name)}")
+    if home:
+        lines += ["set scroll row of active window to 1",
+                  "set scroll column of active window to 1"]
+    lines.append(f"select {_range_expr(ref, name)}")
+    return _tell(*lines)
+
+
+def script_pin(name, x, y, width, height, zoom):
+    x, y, width, height, zoom = (int(v) for v in (x, y, width, height, zoom))
+    return _tell(
+        "activate",
+        f"activate object {_wb(name)}",
+        "try",
+        f"    set bounds of active window to {{{x}, {y}, {x + width}, {y + height}}}",
+        "on error",
+        f"    set left position of active window to {x}",
+        f"    set top of active window to {y}",
+        f"    set width of active window to {width}",
+        f"    set height of active window to {height}",
+        "end try",
+        "set display formula bar to true",
+        "set display status bar to true",
+        f"set wb to {_wb(name)}",
+        "set first_sheet to active sheet",
+        "repeat with ws in (worksheets of wb)",
+        "    activate object ws",
+        f"    set zoom of active window to {zoom}",
+        "    set scroll row of active window to 1",
+        "    set scroll column of active window to 1",
+        "end repeat",
+        "activate object first_sheet",
+    )
+
+
+def script_close(name):
+    return _tell(f"close {_wb(name)} saving no")
+
+
+# ---- osascript output parsers (pure) -------------------------------------------------------
+
+def parse_as_value(out):
+    """Parse `osascript -s s` output for one value (source form: strings come quoted)."""
+    out = out.strip()
+    if out == "missing value":
+        return None
+    if out in ("true", "false"):
+        return out == "true"
+    if len(out) >= 2 and out[0] == '"' and out[-1] == '"':
+        return re.sub(r'\\(.)', r"\1", out[1:-1])
+    try:
+        return float(out)
+    except ValueError:
+        return out
+
+
+def parse_numbers(out):
+    return [float(t) for t in re.findall(r"-?\d+(?:\.\d+)?(?:[Ee][-+]?\d+)?", out)]
+
+
+# ---- geometry (pure) -----------------------------------------------------------------------
+
+def rect_from_geometry(geom, cal):
+    """geom = [left, top, width, height, scroll_left, scroll_top] in sheet points ->
+    (x, y, w, h) in global screen points."""
+    left, top, w, h, sleft, stop = (float(v) for v in geom)
+    f = cal.zoom / 100.0
+    return (cal.origin_x + (left - sleft) * f, cal.origin_y + (top - stop) * f, w * f, h * f)
+
+
+def px_to_points(px, py, frame, scale):
+    return (float(frame["x"]) + px / scale, float(frame["y"]) + py / scale)
+
+
+def origin_from_a1(edges, a1_geom, zoom, frame, scale):
+    """Grid origin from A1's detected border (frame pixels, border centre lines).
+
+    Uses A1's RIGHT and BOTTOM edges only: its left/top edges touch the row/column header
+    highlight, which merges into the border and drags those centre lines outwards.
+    """
+    left, top, w, h, sleft, stop = (float(v) for v in a1_geom)
+    f = zoom / 100.0
+    tol_px, tol_frac = CALIBRATION_TOL
+    for what, measured, want in (("width", edges["right"] - edges["left"], w * f * scale),
+                                 ("height", edges["bottom"] - edges["top"], h * f * scale)):
+        if abs(measured - want) > max(tol_px, tol_frac * want):
+            raise CalibrationError(
+                f"A1 {what} on screen is {measured:.1f} px, geometry x zoom x scale says "
+                f"{want:.1f} px: Excel's points-to-screen mapping is not zoom/100 here")
+    rx, by = px_to_points(edges["right"], edges["bottom"], frame, scale)
+    return Calibration(origin_x=rx - (left - sleft + w) * f,
+                       origin_y=by - (top - stop + h) * f, zoom=int(zoom))
+
+
+def ribbon_expanded(grid_top_from_window_top):
+    return grid_top_from_window_top > RIBBON_EXPANDED_ABOVE_PT
+
+
+# ---- selection border detection (pure; numpy/PIL inside) -----------------------------------
+
+def _rgb_array(img):
+    import numpy as np
+    if isinstance(img, (str, os.PathLike)):
+        from PIL import Image
+        with Image.open(img) as im:
+            return np.asarray(im.convert("RGB"))
+    if hasattr(img, "convert") and not isinstance(img, np.ndarray):
+        return np.asarray(img.convert("RGB"))
+    arr = np.asarray(img)
+    return arr[..., :3]
+
+
+def selection_green_mask(arr):
+    """Excel's selection green (~#217346 / #107C41) with tolerance for capture colour drift."""
+    a = arr.astype("int16")
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    return (r <= 90) & (g >= 90) & (g <= 175) & (g - r >= 50) & (g - b >= 25)
+
+
+def _bars(mask, min_len, max_thick):
+    """Thin bars of long runs along axis 1: [(c0, c1, e0, e1)] with c the row span
+    (inclusive) and e the union of the runs' extents (end exclusive)."""
+    import numpy as np
+    done, open_ = [], []
+    for y in range(mask.shape[0]):
+        row = mask[y]
+        if not row.any():
+            done += open_
+            open_ = []
+            continue
+        d = np.diff(np.concatenate(([0], row.astype("int8"), [0])))
+        starts, ends = np.flatnonzero(d == 1), np.flatnonzero(d == -1)
+        segs = [(int(s), int(e)) for s, e in zip(starts, ends) if e - s >= min_len]
+        nxt = []
+        for s, e in segs:
+            for bar in open_:
+                ls, le = bar["last"]
+                ov = min(e, le) - max(s, ls)
+                if ov >= 0.8 * min(e - s, le - ls):
+                    open_.remove(bar)
+                    bar.update(c1=y, e0=min(bar["e0"], s), e1=max(bar["e1"], e), last=(s, e))
+                    nxt.append(bar)
+                    break
+            else:
+                nxt.append({"c0": y, "c1": y, "e0": s, "e1": e, "last": (s, e)})
+        done += open_
+        open_ = nxt
+    done += open_
+    return [(b["c0"], b["c1"], b["e0"], b["e1"]) for b in done
+            if b["c1"] - b["c0"] + 1 <= max_thick]
+
+
+def find_selection_edges(img, expect_w_px, expect_h_px, tol=0.25, max_thick=20, near=8):
+    """Centre lines {left, top, right, bottom} (frame pixels) of the green selection border
+    whose size best matches expect_w_px x expect_h_px. Raises CalibrationError if none.
+
+    The border is found as four thin bars (two horizontal, two vertical) that close a
+    rectangle, so solid green fills, header highlights and the fill handle do not match.
+    """
+    arr = _rgb_array(img)
+    mask = selection_green_mask(arr)
+    W, H = float(expect_w_px), float(expect_h_px)
+    hbars = [(c0, c1, e0, e1, (c0 + c1) / 2.0)
+             for c0, c1, e0, e1 in _bars(mask, (1 - tol) * W, max_thick)]
+    vbars = [(c0, c1, e0, e1, (c0 + c1) / 2.0)
+             for c0, c1, e0, e1 in _bars(mask.T, (1 - tol) * H, max_thick)]
+    best = None
+    for t in hbars:
+        for b in hbars:
+            dh = b[4] - t[4]
+            if dh <= 0 or abs(dh - H) > tol * H:
+                continue
+            for l in vbars:
+                if abs(l[4] - t[2]) > near or l[2] > t[4] + near or l[3] < b[4] - near:
+                    continue
+                for r in vbars:
+                    dw = r[4] - l[4]
+                    if dw <= 0 or abs(dw - W) > tol * W:
+                        continue
+                    if abs(r[4] - t[3]) > near or r[2] > t[4] + near or r[3] < b[4] - near:
+                        continue
+                    err = abs(dw - W) + abs(dh - H)
+                    if best is None or err < best[0]:
+                        best = (err, {"left": l[4], "top": t[4], "right": r[4],
+                                      "bottom": b[4]})
+    if best is None:
+        raise CalibrationError(
+            f"no selection border of ~{W:.0f}x{H:.0f} px found in the frame "
+            f"({len(hbars)} horizontal / {len(vbars)} vertical green bars)")
+    return best[1]
+
+
+# ---- appearance / dialogs ------------------------------------------------------------------
+
+def _read_interface_style():
+    r = subprocess.run(["defaults", "read", "-g", "AppleInterfaceStyle"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:            # key absent: Light
+        return None
+    return r.stdout.strip() or None
+
+
+def check_light_appearance():
+    """Raise if macOS is in Dark appearance. Never changes it: that is Stephen's setting."""
+    style = _read_interface_style()
+    if style and style.lower() == "dark":
+        raise AppearanceError(
+            "macOS appearance is Dark; the walkthrough needs Light. Ask Stephen to switch "
+            "(System Settings > Appearance > Light) - this pipeline never changes it.")
+
+
+def dialog_from_front(front, workbook_name):
+    """Title of any frontmost-app window that isn't the workbook window, else None."""
+    if front.get("app") != EXCEL_BUNDLE:
+        return f"frontmost app is {front.get('app') or '?'}, not Excel"
+    if not front.get("titles_visible", True):
+        raise ExcelError("window titles are hidden: grant Screen Recording to this terminal")
+    stem = os.path.splitext(workbook_name)[0]
+    for w in front.get("windows", []):
+        title = w.get("title") or ""
+        if title and (workbook_name in title or stem in title):
+            continue
+        b = w.get("bounds") or {}
+        if not title:
+            if min(b.get("w", 0), b.get("h", 0)) < DIALOG_MIN_SIDE_PT:
+                continue
+            return (f"untitled layer-{w.get('layer')} window "
+                    f"{b.get('w', 0):.0f}x{b.get('h', 0):.0f}")
+        return title
+    return None
+
+
+# ---- live ----------------------------------------------------------------------------------
+
+def osascript(script):
+    r = subprocess.run(["osascript", "-s", "s", "-"], input=script, capture_output=True,
+                       text=True, timeout=60)
+    if r.returncode != 0:
+        raise ExcelError(f"osascript failed (rc {r.returncode}): {r.stderr.strip()}")
+    return r.stdout.strip()
+
+
+def _name():
+    if "name" not in _state:
+        raise ExcelError("no workbook open: call open_copy() first")
+    return _state["name"]
+
+
+def open_copy(src, md5, timeout=30):
+    """Check src's MD5, copy it into a fresh kdesk-wt-* temp dir, open the copy in Excel."""
+    src = os.path.expanduser(src)
+    check_md5(src, md5)
+    d = tempfile.mkdtemp(prefix=TEMP_PREFIX)
+    copy = os.path.join(d, os.path.basename(src))
+    shutil.copyfile(src, copy)
+    copy = assert_temp(copy)
+    check_md5(copy, md5)
+    _state.clear()
+    _state.update(path=copy, dir=os.path.dirname(copy), name=os.path.basename(copy))
+    osascript(script_open(assert_temp(copy)))
+    if osascript is _real_osascript:          # a stubbed runner has no Excel to wait on
+        deadline = time.monotonic() + timeout
+        while osascript(script_exists(_state["name"])) != "true":
+            if time.monotonic() > deadline:
+                raise ExcelError(f"Excel did not open {copy} within {timeout}s")
+            time.sleep(0.5)
+    return copy
+
+
+_real_osascript = osascript
+
+
+def front():
+    return kdrec.run("front")
+
+
+def dialog_present():
+    return dialog_from_front(front(), _name())
+
+
+def value(ref):
+    return parse_as_value(osascript(script_value(ref, _name())))
+
+
+def select(ref, home=False):
+    osascript(script_select(ref, _name(), home=home))
+
+
+def geometry(ref):
+    g = parse_numbers(osascript(script_geometry(ref, _name())))
+    if len(g) != 6:
+        raise ExcelError(f"unexpected geometry for {ref}: {g}")
+    return g
+
+
+def cell_rect(ref):
+    """(x, y, w, h) of the cell/range in global screen points. Needs calibrate()."""
+    cal = _state.get("cal")
+    if cal is None:
+        raise ExcelError("grid origin unknown: calibrate() once per run first")
+    return rect_from_geometry(geometry(ref), cal)
+
+
+def grab_frame(out_dir=None, seconds=0.4):
+    """One captured frame of the workbook window -> (png path, record meta incl.
+    window_frame and scale)."""
+    out_dir = out_dir or _state.get("dir") or tempfile.mkdtemp(prefix=TEMP_PREFIX)
+    mov = os.path.join(out_dir, "calib.mov")
+    png = os.path.join(out_dir, "calib.png")
+    rec = kdrec.Recording(os.path.splitext(_name())[0], 60, mov)
+    meta = rec.start()
+    time.sleep(seconds)
+    rec.stop()
+    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-sseof", "-0.1", "-i", mov,
+                        "-frames:v", "1", "-update", "1", png], capture_output=True, text=True)
+    if r.returncode != 0 or not os.path.exists(png):
+        raise ExcelError(f"could not extract a frame from {mov}: {r.stderr.strip()}")
+    return png, meta
+
+
+def calibrate():
+    """Select A1 at scroll (1, 1), find its border in one frame, store the grid origin."""
+    zoom = _state.get("zoom")
+    if zoom is None:
+        raise ExcelError("call pin() before calibrate(): the zoom is unknown")
+    select("A1", home=True)
+    time.sleep(0.3)
+    g = geometry("A1")
+    png, meta = grab_frame()
+    scale = float(meta["scale"])
+    f = zoom / 100.0
+    edges = find_selection_edges(png, g[2] * f * scale, g[3] * f * scale)
+    cal = origin_from_a1(edges, g, zoom, meta["window_frame"], scale)
+    _state["cal"] = cal
+    _state["window_frame"] = meta["window_frame"]
+    return cal
+
+
+def pin(width, height, zoom, x=36, y=60):
+    """Window bounds + zoom on every sheet + formula bar on; refuse Dark appearance; collapse
+    the ribbon (cmd+opt+r via kdrec) if it is expanded. Calibrates the grid origin."""
+    check_light_appearance()
+    osascript(script_pin(_name(), x, y, width, height, zoom))
+    _state["zoom"] = int(zoom)
+    time.sleep(0.5)
+    b = front().get("bounds") or {}
+    want = {"x": x, "y": y, "w": width, "h": height}
+    if any(abs(float(b.get(k, -1e9)) - v) > 2 for k, v in want.items()):
+        raise ExcelError(f"window bounds are {b}, wanted {want}")
+    cal = calibrate()
+    if ribbon_expanded(cal.origin_y - y):
+        kdrec.run(*kdrec.args_for_key("cmd+opt+r"))
+        time.sleep(0.8)
+        cal = calibrate()
+        if ribbon_expanded(cal.origin_y - y):
+            raise ExcelError(f"ribbon still looks expanded after cmd+opt+r "
+                             f"(grid top {cal.origin_y - y:.0f} pt below window top)")
+    return cal
+
+
+def close_no_save():
+    """Close the temp copy without saving and delete its temp dir."""
+    if "name" not in _state:
+        return
+    try:
+        osascript(script_close(_state["name"]))
+    finally:
+        d = assert_temp(os.path.join(_state["dir"], _state["name"]))
+        shutil.rmtree(os.path.dirname(d), ignore_errors=True)
+        _state.clear()
