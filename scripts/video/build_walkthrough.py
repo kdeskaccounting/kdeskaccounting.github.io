@@ -146,7 +146,8 @@ def caffeinated(popen=subprocess.Popen):
 
 def _open_and_pin(spec):
     from walkthrough import excel
-    excel.open_copy(spec["source"], spec["source_md5"])
+    # R20: the copy carries the spec's clean workbook name (it is on camera in the title bar)
+    excel.open_copy(spec["source"], spec["source_md5"], name=spec.get("workbook_name"))
     w = spec.get("window") or {}
     excel.pin(w.get("width", 1440), w.get("height", 860), w.get("zoom", 125))
     return excel
@@ -360,6 +361,7 @@ PROOF_SPEC = {
     "source": os.path.expanduser("~/kdeskaccountingtemplates/templates/asc842/"
                                  "ASC_842_Lease_Accounting_Workbook_v2.1.xlsx"),
     "source_md5": "1853a0181700af2338a61b3e67bae06f",
+    "workbook_name": "ASC 842 Lease Accounting Workbook.xlsx",
     "window": {"width": 1440, "height": 860, "zoom": 125},   # R17: Excel picks top/height
     "end_card": {"price_from_gumroad": "phxigq", "url": "kdeskaccounting.com/templates/asc842"},
 }
@@ -387,7 +389,7 @@ def _proof_spec(spec_path=None):
     from walkthrough import spec as spec_mod
     s = spec_mod.load(spec_path)
     out = dict(PROOF_SPEC)
-    for k in ("product", "source", "source_md5", "window", "end_card"):
+    for k in ("product", "source", "source_md5", "workbook_name", "window", "end_card"):
         if s.get(k):
             out[k] = s[k]
     return out

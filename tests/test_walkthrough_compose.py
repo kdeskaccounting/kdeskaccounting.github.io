@@ -411,3 +411,18 @@ def test_compose_refuses_without_photo(tmp_path, monkeypatch):
 def test_proof_spec_window_is_r17():
     import build_walkthrough as bw
     assert bw.PROOF_SPEC["window"] == {"width": 1440, "height": 860, "zoom": 125}
+
+
+def test_proof_spec_carries_clean_workbook_name_r20():
+    import build_walkthrough as bw
+    assert bw.PROOF_SPEC["workbook_name"] == "ASC 842 Lease Accounting Workbook.xlsx"
+
+
+def test_open_and_pin_passes_workbook_name_r20(monkeypatch):
+    import build_walkthrough as bw
+    from walkthrough import excel
+    seen = {}
+    monkeypatch.setattr(excel, "open_copy", lambda src, md5, **k: seen.update(k) or "/x")
+    monkeypatch.setattr(excel, "pin", lambda *a, **k: None)
+    bw._open_and_pin(dict(bw.PROOF_SPEC))
+    assert seen["name"] == "ASC 842 Lease Accounting Workbook.xlsx"

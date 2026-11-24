@@ -116,7 +116,7 @@ def _xlsx(path, extra=()):
     return path
 
 
-def _open(tmp_path, monkeypatch, fake=None, full_name=None):
+def _open(tmp_path, monkeypatch, fake=None, full_name=None, name=None):
     src = tmp_path / "Book One.xlsx"
     _xlsx(src)
     launched = []
@@ -131,18 +131,17 @@ def _open(tmp_path, monkeypatch, fake=None, full_name=None):
     fake = fake or FakeExcel()
     monkeypatch.setattr(excel, "osascript", fake)
     copy = excel.open_copy(str(src), excel.md5_file(str(src)), launch=launch,
-                           wait=lambda name, timeout: None)
+                           wait=lambda name, timeout: None, name=name)
     return src, copy, launched, fake
 
 
-def test_open_copy_copies_into_temp_under_unique_name_and_opens_only_the_copy(
-        tmp_path, monkeypatch):
+def test_open_copy_copies_into_unique_temp_dir_and_opens_only_the_copy(tmp_path, monkeypatch):
     src, copy, launched, fake = _open(tmp_path, monkeypatch)
     try:
         assert excel.assert_temp(copy) == copy
         name = os.path.basename(copy)
-        assert name != src.name and name.startswith(excel.TEMP_PREFIX)
-        assert name.endswith("-Book One.xlsx")
+        assert name == src.name                    # R20: clean name, it is on camera
+        assert os.path.basename(os.path.dirname(copy)).startswith(excel.TEMP_PREFIX)
         assert pathlib.Path(copy).read_bytes() == src.read_bytes()
         assert launched == [copy]
         assert not any(str(tmp_path) in s for s in fake.scripts)
@@ -150,6 +149,61 @@ def test_open_copy_copies_into_temp_under_unique_name_and_opens_only_the_copy(
     finally:
         os.unlink(copy)
         os.rmdir(os.path.dirname(copy))
+
+
+def test_open_copy_uses_given_clean_name(tmp_path, monkeypatch):
+    src, copy, launched, fake = _open(tmp_path, monkeypatch,
+                                      name="ASC 842 Lease Accounting Workbook.xlsx")
+    try:
+        assert os.path.basename(copy) == "ASC 842 Lease Accounting Workbook.xlsx"
+        assert excel._state["name"] == "ASC 842 Lease Accounting Workbook.xlsx"
+        assert "kdesk-wt-" not in os.path.basename(copy)
+        assert launched == [copy]
+        assert any('exists workbook "ASC 842 Lease Accounting Workbook.xlsx"' in s
+                   for s in fake.scripts)
+    finally:
+        os.unlink(copy)
+        os.rmdir(os.path.dirname(copy))
+
+
+def test_two_copies_same_name_get_distinct_dirs(tmp_path, monkeypatch):
+    a = _open(tmp_path, monkeypatch, name="Book.xlsx")[1]
+    b = _open(tmp_path, monkeypatch, name="Book.xlsx")[1]
+    try:
+        assert os.path.basename(a) == os.path.basename(b) and a != b
+    finally:
+        for c in (a, b):
+            os.unlink(c)
+            os.rmdir(os.path.dirname(c))
+
+
+@pytest.mark.parametrize("name, want", [
+    (None, "Src v2.1.xlsx"),
+    ("ASC 842 Lease Accounting Workbook.xlsx", "ASC 842 Lease Accounting Workbook.xlsx"),
+    ("ASC 842 Lease Accounting Workbook", "ASC 842 Lease Accounting Workbook.xlsx"),
+    ("Book.XLSX", "Book.XLSX"),
+])
+def test_copy_name(name, want):
+    assert excel.copy_name("/x/Src v2.1.xlsx", name) == want
+
+
+@pytest.mark.parametrize("name", ["", "a/b.xlsx", "..\\b.xlsx", "Mac:b.xlsx", ".hidden.xlsx",
+                                  "Book.xlsm"])
+def test_copy_name_refuses(name):
+    with pytest.raises(ValueError):
+        excel.copy_name("/x/Src.xlsx", name)
+
+
+def test_open_copy_refuses_clean_name_already_open_and_removes_temp_dir(tmp_path, monkeypatch):
+    before = set(os.listdir(tempfile.gettempdir()))
+    fake = FakeExcel(open_names={"ASC 842 Lease Accounting Workbook.xlsx"})
+    with pytest.raises(excel.ExcelError, match="already open"):
+        _open(tmp_path, monkeypatch, fake=fake, name="ASC 842 Lease Accounting Workbook.xlsx")
+    assert not any("close" in s for s in fake.scripts)
+    assert excel._state == {}
+    new = {d for d in set(os.listdir(tempfile.gettempdir())) - before
+           if d.startswith(excel.TEMP_PREFIX)}
+    assert new == set()
 
 
 def test_open_copy_refuses_if_name_already_open(tmp_path, monkeypatch):

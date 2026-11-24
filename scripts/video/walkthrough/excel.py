@@ -662,20 +662,41 @@ def strip_quarantine(path, run=subprocess.run):
                          "Protected View")
 
 
-def open_copy(src, md5, timeout=30, launch=None, wait=None):
-    """Check src's MD5, copy it under a UNIQUE name into a fresh kdesk-wt-* temp dir, open
-    the copy in Excel, and prove Excel's workbook of that name IS the copy.
+def copy_name(src, name=None):
+    """The file name the temp copy gets (Ruling R20): `name` if given, else the source's
+    basename. It is what Excel's title bar shows on camera, so it is a clean name; the
+    uniqueness lives in the kdesk-wt-* directory. A name without an extension takes the
+    source's; a different extension, a path, or a dot-file is refused."""
+    base = os.path.basename(src)
+    if name is None:
+        return base
+    name = str(name).strip()
+    if not name or "/" in name or "\\" in name or ":" in name or name.startswith("."):
+        raise ValueError(f"workbook name {name!r} must be a plain file name")
+    ext = os.path.splitext(base)[1]
+    got = os.path.splitext(name)[1]
+    if not got:
+        return name + ext
+    if got.lower() != ext.lower():
+        raise ValueError(f"workbook name {name!r} must keep the source extension {ext}")
+    return name
 
-    The unique name matters: Excel addresses workbooks by name, so a copy that kept the
-    original's name would let every later command (close_no_save included) hit an original
-    that happened to be open.
+
+def open_copy(src, md5, timeout=30, launch=None, wait=None, name=None):
+    """Check src's MD5, copy it into a fresh, unique kdesk-wt-* temp dir under a clean file
+    name (copy_name: `name`, else the source basename), open the copy in Excel, and prove
+    Excel's workbook of that name IS the copy.
+
+    Excel addresses workbooks by name, so a same-named workbook already open (an original,
+    say) is refused up front, and after opening, the workbook's `full name` must resolve to
+    the temp copy or we abort without closing anything.
     """
     launch = launch or launch_in_excel
     wait = wait or wait_for_workbook
     src = os.path.expanduser(src)
+    name = copy_name(src, name)
     check_md5(src, md5)
     d = tempfile.mkdtemp(prefix=TEMP_PREFIX)
-    name = f"{os.path.basename(d)}-{os.path.basename(src)}"
     copy = os.path.join(d, name)
     shutil.copyfile(src, copy)
     copy = assert_temp(copy)
@@ -688,7 +709,8 @@ def open_copy(src, md5, timeout=30, launch=None, wait=None):
         raise
     _state.clear()
     if osascript(script_exists(name)) == "true":
-        raise ExcelError(f"a workbook named {name} is already open: refusing")
+        shutil.rmtree(d, ignore_errors=True)
+        raise ExcelError(f"a workbook named {name} is already open in Excel: refusing")
     launch(copy)
     wait(name, timeout)
     opened = full_name_to_posix(parse_as_value(osascript(script_full_name(name))))

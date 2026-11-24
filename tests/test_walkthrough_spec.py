@@ -106,3 +106,17 @@ def test_say_passed_to_tts(tmp_path):
     sp = S.load(write(tmp_path, d))
     out = S.narrate_spec(sp, str(tmp_path / "n.yaml"))
     assert yaml.safe_load(pathlib.Path(out).read_text())["tts"]["say"] == {"ASC": "A S C"}
+
+
+def test_workbook_name_accepted(tmp_path):
+    d = copy.deepcopy(BASE)
+    d["workbook_name"] = "ASC 842 Lease Accounting Workbook.xlsx"
+    assert S.load(write(tmp_path, d))["workbook_name"] == "ASC 842 Lease Accounting Workbook.xlsx"
+
+
+@pytest.mark.parametrize("bad", ["", "dir/Book.xlsx", ".hidden.xlsx", 42])
+def test_workbook_name_must_be_plain_file_name(tmp_path, bad):
+    d = copy.deepcopy(BASE)
+    d["workbook_name"] = bad
+    with pytest.raises(S.SpecError, match="workbook_name"):
+        S.load(write(tmp_path, d))

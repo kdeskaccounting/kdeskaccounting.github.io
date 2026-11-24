@@ -97,6 +97,11 @@ def _validate(spec):
             _check_on(cap.get("on"), f"{where} caption")
         for j, act in enumerate(beat.get("actions") or []):
             _check_action(act, f"{where} action #{j + 1}")
+    wn = spec.get("workbook_name")
+    if wn is not None and not (isinstance(wn, str) and wn.strip() and "/" not in wn
+                               and not wn.startswith(".")):
+        raise SpecError("workbook_name must be a plain file name, e.g. 'ASC 842 Lease "
+                        "Accounting Workbook.xlsx'")
     say = spec.get("say")
     if say is not None and not (isinstance(say, dict) and
                                 all(isinstance(k, str) and isinstance(v, str) for k, v in say.items())):
