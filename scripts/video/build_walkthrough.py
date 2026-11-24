@@ -472,6 +472,33 @@ def proof_stage(spec_path=None, price=None, compose_only=False, out_root=None,
     return 0
 
 
+def verify_stage(spec_path, out_root=None, mask_path=None):
+    """Verify build/walkthrough/<slug>/<slug>.mp4 (exit 1 on any failure)."""
+    from walkthrough import camera, compose, spec as spec_mod, verify
+    spec = spec_mod.load(spec_path)
+    root = pathlib.Path(out_root or BUILD) / spec["slug"]
+    rec, audio = root / "record", root / "audio"
+    mask_path = pathlib.Path(mask_path or MASK_PATH)
+    out = root / f"{spec['slug']}.mp4"
+    for need in (out, mask_path, rec / "events.jsonl", rec / "rects.json"):
+        if not need.exists():
+            print(f"refusing: {need} missing - run `compose` first", file=sys.stderr)
+            return 2
+    segs = _segments(rec)
+    rects = json.loads((rec / "rects.json").read_text(encoding="utf-8"))
+    keys = camera.keyframes(spec, str(audio), rects, segments=segs)
+    fz = root / "frozen.json"
+    res = verify.run(str(out), _read_events(rec / "events.jsonl"), segs, spec,
+                     json.loads(mask_path.read_text(encoding="utf-8")), keys=keys,
+                     offset=compose.TITLE_S,
+                     frozen=json.loads(fz.read_text(encoding="utf-8")) if fz.exists() else {},
+                     contact_png=str(root / "contact-sheet.png"))
+    for f in res["failures"]:
+        print(f"FAIL {f}", file=sys.stderr)
+    print(f"verify: {'OK' if res['ok'] else 'FAILED'}; contact sheet {res['contact_sheet']}")
+    return 0 if res["ok"] else 1
+
+
 def main(argv=None, record=None, rehearse=None, proof=None):
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -485,6 +512,7 @@ def main(argv=None, record=None, rehearse=None, proof=None):
                        help="Stephen confirmed in chat that the Mac is free")
     c = sub.add_parser("compose")
     c.add_argument("--spec", required=True)
+    sub.add_parser("verify").add_argument("--spec", required=True)
     p = sub.add_parser("proof")
     p.add_argument("--spec", help="take source/product/end card from this walkthrough.yaml")
     p.add_argument("--price", help="end-card price for the proof only (default: live Gumroad)")
@@ -495,6 +523,8 @@ def main(argv=None, record=None, rehearse=None, proof=None):
     a = ap.parse_args(argv)
     if a.cmd == "compose":
         return compose_stage(a.spec)
+    if a.cmd == "verify":
+        return verify_stage(a.spec)
     if a.cmd == "proof":
         if not (a.mac_free or a.compose_only):
             print(MAC_FREE_MSG, file=sys.stderr)
