@@ -34,7 +34,7 @@ beats:
       often taxed higher, and the difference shows up in April. This workbook does that
       arithmetic for every grant and every vest through twenty thirty, in plain Excel with
       no macros.
-    caption: {text: "Every grant, every vest, through 2030", "on": {word: grant}}
+    caption: {text: "Every grant, every vest, five tax years", "on": {word: grant}}
     camera: {focus: "Instructions!A4:H12", zoom: 1.2}
     actions:
       - {"on": {word: difference}, do: move, cell: "Instructions!B6"}
@@ -208,7 +208,7 @@ beats:
       The next row spreads that over the twenty-three paychecks left after the planning
       date, one hundred twenty-nine dollars and eighty-six cents each. That's the W four,
       step four c equivalent.
-    caption: {text: "Per paycheck: the W-4 Step 4(c) equivalent", "on": {word: paychecks}}
+    caption: {text: "Per paycheck: extra withholding to request", "on": {word: paychecks}}
     camera: {focus: "Tax Year Summary!B23:D25", zoom: 1.5}
     actions:
       - {"on": {word: paychecks}, do: move, cell: "Tax Year Summary!C25"}
