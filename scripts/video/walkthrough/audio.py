@@ -78,12 +78,25 @@ def audio_graph(n_voice, total, delay_s, bed):
     master = ms.Master()
     if bed is None:
         steps.append(f"[voice]{ms.loudnorm_filter(master)}[aout]")
-        return ";".join(steps), None
+        return _true_peak_limit(";".join(steps)), None
     mix = ms.AudioMix(bed=bed, duck=ms.Duck(), sfx=None, master=master)
     bed_index = n_voice + 1
     steps += ms.audio_steps(mix, runtime=total, cuts=[], bed_index=bed_index, sfx_indexes=[],
                             voice="voice")
-    return ";".join(steps), bed_index
+    return _true_peak_limit(";".join(steps)), bed_index
+
+
+# Single-pass loudnorm overshoots its TP target and AAC adds a little more; verify wants
+# <= -1.5 dBTP. A 4x-oversampled limiter at -2.5 dBFS approximates a true-peak ceiling.
+TP_LIMIT_LINEAR = 0.75
+
+
+def _true_peak_limit(graph):
+    if not graph.endswith("[aout]"):
+        raise AudioError("audio graph must end in [aout]")
+    return (graph[: -len("[aout]")] + "[premaster];[premaster]aresample=192000,"
+            f"alimiter=limit={TP_LIMIT_LINEAR}:attack=1:release=50:level=0,"
+            "aresample=48000[aout]")
 
 
 def mux(video, out_mp4, total, delay_s, audio_dir=None, bed=None):

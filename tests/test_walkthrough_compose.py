@@ -457,3 +457,11 @@ def test_page_price_reads_public_product_meta():
     assert bw.page_price("x", get=lambda url: html.replace("249.0", "12.5")) == "$12.50"
     with pytest.raises(bw.PriceError):
         bw.page_price("x", get=lambda url: "<html></html>")
+
+
+def test_audio_graph_ends_in_an_oversampled_true_peak_limiter():
+    from walkthrough import audio
+    g, _ = audio.audio_graph(2, 10.0, 2.5, None)
+    assert g.endswith("aresample=192000,alimiter=limit=0.75:attack=1:release=50:level=0,"
+                      "aresample=48000[aout]")
+    assert g.count("[aout]") == 1
