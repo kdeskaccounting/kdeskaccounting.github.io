@@ -109,7 +109,16 @@ class FakeExcel:
         from walkthrough import excel
         return excel.dialog_from_front(front, name)
 
+    switch_after = 0          # polls of active_sheet() before a tab click lands; None: never
+    pending = None
+
     def active_sheet(self):
+        self.log.append(("active_sheet",))
+        if self.pending is not None and self.switch_after is not None:
+            if self.polls_left <= 0:
+                self.active, self.pending = self.pending, None
+            else:
+                self.polls_left -= 1
         return self.active
 
     def cell_rect(self, ref):
@@ -118,6 +127,7 @@ class FakeExcel:
 
     def tab_rect(self, sheet):
         self.log.append(("tab", sheet))
+        self.pending, self.polls_left = sheet, self.switch_after
         return (300.0, 930.0, 60.0, 20.0)
 
     def value(self, ref):
@@ -357,6 +367,58 @@ def test_front_title_without_extension_is_accepted(tmp_path):
     live(tmp_path, kd=kd)
 
 
+# ---- R22: tab clicks land asynchronously ---------------------------------------------------
+
+def test_tab_waits_for_sheet_switch_before_logging_and_measuring(tmp_path):
+    clock = Clock()
+    ex = FakeExcel(active="Intro")
+    ex.switch_after = 6                       # Excel takes 6 polls (~0.3 s) to switch
+    kd = FakeKdrec(clock)
+    live(tmp_path, kd=kd, ex=ex)
+    rows = read_events(tmp_path)
+    # actual_end is when the switch was confirmed: click end (1.52) + 6 polls x 50 ms
+    assert rows[0]["actual_end"] == pytest.approx(1.52 + 6 * 0.05)
+    # no rect read (or any later AppleScript) until the sheet was seen active
+    i_tab = ex.log.index(("tab", "Setup"))
+    polls = [k for k, c in enumerate(ex.log) if c == ("active_sheet",) and k > i_tab]
+    assert len(polls) == 7
+    first_rect_after = next(k for k, c in enumerate(ex.log) if c[0] == "rect" and k > i_tab)
+    assert first_rect_after > polls[-1]
+    data = json.loads((tmp_path / "out" / "rects.json").read_text())
+    assert data["refs"]["Setup!C11"][0]["from_t"] == pytest.approx(rows[0]["actual_end"])
+
+
+def test_tab_that_never_switches_aborts(tmp_path):
+    clock = Clock()
+    ex = FakeExcel(active="Lease Schedule")
+    ex.switch_after = None                    # the click hit the wrong tab, or nothing
+    kd = FakeKdrec(clock)
+    with pytest.raises(recorder.RunAborted, match="did not activate sheet 'Setup'"):
+        live(tmp_path, kd=kd, ex=ex)
+    assert "Lease Schedule" in (tmp_path / "out" / "ABORTED").read_text()
+    assert read_events(tmp_path) == []
+    assert kd.recordings[0].stopped
+
+
+def test_pointer_settles_before_every_click(tmp_path):
+    clock = Clock()
+    kd = FakeKdrec(clock)
+    marks = []
+    orig = kd.run
+
+    def run(*args):
+        marks.append((args[0], clock.t))
+        return orig(*args)
+
+    kd.run = run
+    live(tmp_path, kd=kd)
+    pairs = [(marks[k][1], marks[k + 1][1]) for k in range(len(marks) - 1)
+             if marks[k][0] == "move" and marks[k + 1][0] == "click"]
+    assert len(pairs) == 2                    # the tab and the select
+    for move_t, click_t in pairs:
+        assert click_t - (move_t + 0.2) >= 0.12 - 1e-9      # fake move takes 0.2 s
+
+
 # ---- R19: the ScreenCaptureKit capture indicator ------------------------------------------
 
 def _recording_front(kd, extra):
@@ -461,7 +523,8 @@ def test_rects_for_other_sheet_wait_until_it_is_active(tmp_path):
                        refs=["Setup!C11", "Other!A1"])
     data = json.loads((tmp_path / "out" / "rects.json").read_text())
     entries = data["refs"]["Setup!C11"]          # measured after the tab to Setup
-    assert len(entries) == 1 and entries[0]["from_t"] == pytest.approx(1.4)
+    # move 0.2 + pointer settle 0.12 + click 0.2, switch confirmed on the first poll
+    assert len(entries) == 1 and entries[0]["from_t"] == pytest.approx(1.52)
     assert data["missing"] == ["Other!A1"]
     first_rect = ex.log.index(("rect", "Setup!C11"))
     assert ex.log.index(("tab", "Setup")) < first_rect

@@ -34,6 +34,9 @@ EXCEL_BUNDLE = "com.microsoft.Excel"
 CAPTURE_FPS = 60
 CHECK_LEAD = 0.35        # s before an event's target time to run the safety checks
 MOVE_MS = 420            # pointer travel for tab/select/move
+CLICK_SETTLE = 0.12      # s between the end of a glide and the click (R22)
+SHEET_SWITCH_TIMEOUT = 2.0   # s for a tab click to activate its sheet (R22)
+SHEET_POLL = 0.05
 REHEARSE_SETTLE = 0.3    # s after each rehearsal action and before reading values
 BOUNDS_TOL = 1.0         # pt
 SIG_TOL = 0.5            # pt
@@ -185,12 +188,27 @@ class _Run:
         a = self._k(_kdrec_mod.args_for_move(x, y, MOVE_MS))
         if not click:
             return a, a
+        self.sleep(CLICK_SETTLE)            # R22: let the pointer settle after the glide
         return a, self._k(_kdrec_mod.args_for_click())
+
+    def _await_sheet(self, sheet):
+        """R22: Excel processes a tab click asynchronously. Poll until `sheet` is active
+        before anything else talks AppleScript to it; abort if it never switches."""
+        deadline = self.now() + SHEET_SWITCH_TIMEOUT
+        while True:
+            got = self.excel.active_sheet()
+            if got == sheet:
+                return self.now()
+            if self.now() >= deadline:
+                raise RunAborted(f"tab click did not activate sheet {sheet!r} within "
+                                 f"{SHEET_SWITCH_TIMEOUT:.1f} s (active sheet is {got!r})")
+            self.sleep(SHEET_POLL)
 
     def act(self, ev):
         do = ev["do"]
         if do == "tab":
-            first, last = self._move_click(self.excel.tab_rect(ev["sheet"]))
+            first, _ = self._move_click(self.excel.tab_rect(ev["sheet"]))
+            last = {"end_host_time": self._await_sheet(ev["sheet"])}
             self.active = ev["sheet"]
         elif do == "select":
             ref = ev.get("cell") or ev["range"]
