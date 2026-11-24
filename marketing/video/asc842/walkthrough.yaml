@@ -66,8 +66,8 @@ beats:
   - id: lease-terms
     narration: >-
       Further right are the payment terms: timing, free rent months, and an escalation, either
-      a percent or a fixed dollar step. The Sales Office leaves its rate blank, so its lease
-      liability is measured at the five point two five percent I just typed: one hundred
+      a percent or a fixed dollar step. The Sales Office leaves its rate blank, so it picks up
+      the five point two five percent from Setup. Its lease liability comes to one hundred
       twenty-four thousand, nine hundred eight dollars.
     caption: {text: "Free rent and escalations are inputs", "on": {word: escalation}}
     camera: {focus: "Lease Data!H4:P9", zoom: 1.4}
