@@ -5,8 +5,13 @@ The safety contract: open_copy() checks the source MD5, copies it into a fresh
 afterwards goes through assert_temp(), which refuses anything outside such a directory (and
 names the original-workbook folders explicitly). close_no_save() always closes `saving no`.
 
-Geometry: cell_rect() is AppleScript range geometry (sheet points) x zoom/100 plus a grid
-origin in global screen points, calibrated once per run by selecting A1 and finding its green
+The copy gets a unique name (`kdesk-wt-<rand>-<original name>`) because Excel addresses
+workbooks by name; after opening, its `full name` must resolve to the temp copy.
+
+Geometry: cell_rect() is AppleScript range geometry (sheet points; a single cell's merge
+area) placed through the window's freeze/scroll state, x zoom/100, plus a per-sheet grid
+origin in global screen points. pin() calibrates every visible sheet once per run by
+selecting a candidate cell (A1 first; merged/oversized ones are skipped) and finding its green
 selection border in one captured frame (calibrate()).
 
 Pure parts (guards, script builders, parsers, geometry, border detection) are unit-tested;
@@ -40,9 +45,13 @@ ORIGINAL_ROOTS = (
 # formula bar + column header, ~130-170 pt; an expanded ribbon adds ~90. Tune live.
 RIBBON_EXPANDED_ABOVE_PT = 200.0
 DIALOG_MIN_SIDE_PT = 40          # untitled windows smaller than this are tooltips/cursors
-CALIBRATION_TOL = (4.0, 0.03)    # px, fraction: A1's measured size vs geometry x zoom x scale
+CALIBRATION_TOL = (4.0, 0.03)    # px, fraction: measured size vs geometry x zoom x scale
+# Tried in order until one is unmerged-or-small, fully on screen, and its border is found.
+# A1 first (the brief), but on the pinned workbooks A1 is a merged title cell on every sheet.
+CALIBRATION_CELLS = ("A1", "C5", "B8", "D6", "C10", "E12", "B14")
+CHROME_PT = (120.0, 300.0)       # generous window chrome: row headers + scrollbar; ribbon etc.
 
-_state = {}                      # path, dir, name, cal (per run)
+_state = {}                      # path, dir, name, zoom, window, cal {sheet: Calibration}
 
 
 class ExcelError(RuntimeError):
@@ -67,7 +76,7 @@ class CalibrationError(ExcelError):
 
 @dataclass(frozen=True)
 class Calibration:
-    origin_x: float      # global screen points of A1's top-left at scroll (1, 1)
+    origin_x: float      # global screen points of A1's top-left, unscrolled, no freeze
     origin_y: float
     zoom: int
 
@@ -165,35 +174,68 @@ def _tell(*lines):
     return f'tell application "{EXCEL_APP}"\n{body}\nend tell'
 
 
-def script_open(path):
-    return _tell("activate", f"open (POSIX file {as_string(path)})")
-
-
 def script_exists(name):
     return _tell(f"exists {_wb(name)}")
+
+
+def script_full_name(name):
+    return _tell(f"get full name of {_wb(name)}")
+
+
+def script_visible_sheets(name):
+    """Names of the workbook's visible worksheets, in tab order, one per line."""
+    return _tell(f"set wb to {_wb(name)}",
+                 'set out to ""',
+                 "repeat with ws in (worksheets of wb)",
+                 "    if visible of ws is sheet visible then set out to out & name of ws & linefeed",
+                 "end repeat",
+                 "return out")
+
+
+def script_active_sheet_name(name):
+    return _tell(f"get name of active sheet of {_wb(name)}")
+
+
+def script_activate_sheet(sheet, name):
+    return _tell(f"activate object {_sheet_expr(sheet, name)}")
 
 
 def script_value(ref, name):
     return _tell(f"get value of {_range_expr(ref, name)}")
 
 
+GEOMETRY_KEYS = ("left", "top", "width", "height", "frozen", "split_row", "split_col",
+                 "scroll_left", "scroll_top", "frozen_w", "frozen_h")
+
+
 def script_geometry(ref, name):
-    """{left, top, width, height} of the range, then {left, top} of the scroll cell (the
-    first visible row/column), all in sheet points. Errors if the ref's sheet isn't active:
-    the scroll position belongs to the active window."""
+    """Sheet-point geometry of the range (its MERGE AREA for a single cell, since that is
+    what a selection outlines) plus the window state needed to place it on screen: freeze
+    flag, split row/column, the scroll cell's left/top (scroll row/column are the SCROLLING
+    pane's top-left when panes are frozen) and the frozen block's size. Order: GEOMETRY_KEYS.
+    Errors if the ref's sheet isn't active: the window state belongs to the active sheet."""
     sheet, cells = parse_ref(ref)
+    a1 = f'(range "A1" of {_sheet_expr(sheet, name)})'
     lines = []
     if sheet is not None:
         lines.append(f"if name of active sheet is not {as_string(sheet)} then "
                      f"error {as_string(f'sheet {sheet} is not the active sheet')}")
+    rng = _range_expr(ref, name)
+    lines.append(f"set r to merge area of {rng}" if ":" not in cells else f"set r to {rng}")
     lines += [
-        f"set r to {_range_expr(ref, name)}",
-        "set sr to scroll row of active window",
-        "set sc to scroll column of active window",
-        f"set tl to get offset (range \"A1\" of {_sheet_expr(sheet, name)}) "
-        f"row offset (sr - 1) column offset (sc - 1)",
-        "return {left position of r, top of r, width of r, height of r, "
-        "left position of tl, top of tl}",
+        "set w to active window",
+        "if freeze panes of w then",
+        "    set fz to 1",
+        "else",
+        "    set fz to 0",
+        "end if",
+        "set spr to split row of w",
+        "set spc to split column of w",
+        f"set tl to get offset {a1} row offset ((scroll row of w) - 1) "
+        f"column offset ((scroll column of w) - 1)",
+        f"set fb to get offset {a1} row offset spr column offset spc",
+        "return {left position of r, top of r, width of r, height of r, fz, spr, spc, "
+        "left position of tl, top of tl, left position of fb, top of fb}",
     ]
     return _tell(*lines)
 
@@ -228,10 +270,12 @@ def script_pin(name, x, y, width, height, zoom):
         f"set wb to {_wb(name)}",
         "set first_sheet to active sheet",
         "repeat with ws in (worksheets of wb)",
-        "    activate object ws",
-        f"    set zoom of active window to {zoom}",
-        "    set scroll row of active window to 1",
-        "    set scroll column of active window to 1",
+        "    if visible of ws is sheet visible then",      # hidden sheets can't be activated
+        "        activate object ws",
+        f"        set zoom of active window to {zoom}",
+        "        set scroll row of active window to 1",
+        "        set scroll column of active window to 1",
+        "    end if",
         "end repeat",
         "activate object first_sheet",
     )
@@ -264,36 +308,72 @@ def parse_numbers(out):
 
 # ---- geometry (pure) -----------------------------------------------------------------------
 
-def rect_from_geometry(geom, cal):
-    """geom = [left, top, width, height, scroll_left, scroll_top] in sheet points ->
-    (x, y, w, h) in global screen points."""
-    left, top, w, h, sleft, stop = (float(v) for v in geom)
+def geometry_from_numbers(nums):
+    if len(nums) != len(GEOMETRY_KEYS):
+        raise ExcelError(f"expected {len(GEOMETRY_KEYS)} geometry numbers, got {nums}")
+    g = dict(zip(GEOMETRY_KEYS, (float(n) for n in nums)))
+    g["frozen"] = bool(g["frozen"])
+    return g
+
+
+def view_offset(g):
+    """(x, y) of the range's top-left in sheet points from the grid origin as displayed.
+
+    Per axis: with no freeze the view starts at the scroll cell. With frozen panes the
+    frozen block (from row/column 1) is always shown unscrolled, and the scrolling pane
+    starts right after it at the scroll cell. Split-but-not-frozen windows are refused.
+    """
+    if not g["frozen"] and (g["split_row"] or g["split_col"]):
+        raise ExcelError("window is split without frozen panes: unsupported")
+
+    def axis(pos, frozen_size, scroll_pos):
+        if g["frozen"] and pos < frozen_size:
+            return pos                               # inside the frozen block
+        return (frozen_size if g["frozen"] else 0.0) + pos - scroll_pos
+
+    return (axis(g["left"], g["frozen_w"], g["scroll_left"]),
+            axis(g["top"], g["frozen_h"], g["scroll_top"]))
+
+
+def rect_from_geometry(g, cal):
+    """Geometry dict (GEOMETRY_KEYS, sheet points) -> (x, y, w, h) in global screen points."""
+    vx, vy = view_offset(g)
     f = cal.zoom / 100.0
-    return (cal.origin_x + (left - sleft) * f, cal.origin_y + (top - stop) * f, w * f, h * f)
+    return (cal.origin_x + vx * f, cal.origin_y + vy * f, g["width"] * f, g["height"] * f)
 
 
 def px_to_points(px, py, frame, scale):
     return (float(frame["x"]) + px / scale, float(frame["y"]) + py / scale)
 
 
-def origin_from_a1(edges, a1_geom, zoom, frame, scale):
-    """Grid origin from A1's detected border (frame pixels, border centre lines).
+def fits_for_calibration(g, zoom, win_w, win_h):
+    """Is this selection small enough and wholly inside the visible grid of a win_w x win_h
+    window (points), allowing CHROME_PT for headers, scrollbars, ribbon and formula bar?"""
+    f = zoom / 100.0
+    vx, vy = view_offset(g)
+    w, h = g["width"] * f, g["height"] * f
+    return (vx >= 0 and vy >= 0 and 20 <= w <= 600 and 10 <= h <= 150
+            and vx * f + w <= win_w - CHROME_PT[0] and vy * f + h <= win_h - CHROME_PT[1])
 
-    Uses A1's RIGHT and BOTTOM edges only: its left/top edges touch the row/column header
-    highlight, which merges into the border and drags those centre lines outwards.
+
+def origin_from_cell(edges, g, zoom, frame, scale):
+    """Grid origin from a selected cell's detected border (frame pixels, centre lines).
+
+    Uses the RIGHT and BOTTOM edges only: a row-1 / column-A cell's left/top edges touch the
+    header highlight, which merges into the border and drags those centre lines outwards.
     """
-    left, top, w, h, sleft, stop = (float(v) for v in a1_geom)
+    w, h = g["width"], g["height"]
+    vx, vy = view_offset(g)
     f = zoom / 100.0
     tol_px, tol_frac = CALIBRATION_TOL
     for what, measured, want in (("width", edges["right"] - edges["left"], w * f * scale),
                                  ("height", edges["bottom"] - edges["top"], h * f * scale)):
         if abs(measured - want) > max(tol_px, tol_frac * want):
             raise CalibrationError(
-                f"A1 {what} on screen is {measured:.1f} px, geometry x zoom x scale says "
+                f"selection {what} on screen is {measured:.1f} px, geometry x zoom x scale says "
                 f"{want:.1f} px: Excel's points-to-screen mapping is not zoom/100 here")
     rx, by = px_to_points(edges["right"], edges["bottom"], frame, scale)
-    return Calibration(origin_x=rx - (left - sleft + w) * f,
-                       origin_y=by - (top - stop + h) * f, zoom=int(zoom))
+    return Calibration(origin_x=rx - (vx + w) * f, origin_y=by - (vy + h) * f, zoom=int(zoom))
 
 
 def ribbon_expanded(grid_top_from_window_top):
@@ -450,28 +530,66 @@ def _name():
     return _state["name"]
 
 
-def open_copy(src, md5, timeout=30):
-    """Check src's MD5, copy it into a fresh kdesk-wt-* temp dir, open the copy in Excel."""
+def full_name_to_posix(full):
+    """Excel's `full name` may be POSIX or HFS ('Macintosh HD:private:var:...')."""
+    full = str(full)
+    if full.startswith("/") or ":" not in full:
+        return full
+    return "/" + "/".join(full.split(":")[1:])
+
+
+def launch_in_excel(path):
+    """Open through LaunchServices (`open -a`), so a sandboxed Excel gets file access
+    without an extra grant-access prompt."""
+    r = subprocess.run(["open", "-a", EXCEL_APP, assert_temp(path)], capture_output=True,
+                       text=True, timeout=60)
+    if r.returncode != 0:
+        raise ExcelError(f"open -a {EXCEL_APP} failed (rc {r.returncode}): {r.stderr.strip()}")
+
+
+def wait_for_workbook(name, timeout):
+    deadline = time.monotonic() + timeout
+    while osascript(script_exists(name)) != "true":
+        if time.monotonic() > deadline:
+            try:
+                seen = dialog_from_front(front(), name)
+            except Exception as e:                       # report the timeout regardless
+                seen = f"(front check failed: {e})"
+            raise ExcelError(f"Excel did not open {name} within {timeout}s"
+                             + (f"; Excel shows: {seen}" if seen else ""))
+        time.sleep(0.5)
+
+
+def open_copy(src, md5, timeout=30, launch=None, wait=None):
+    """Check src's MD5, copy it under a UNIQUE name into a fresh kdesk-wt-* temp dir, open
+    the copy in Excel, and prove Excel's workbook of that name IS the copy.
+
+    The unique name matters: Excel addresses workbooks by name, so a copy that kept the
+    original's name would let every later command (close_no_save included) hit an original
+    that happened to be open.
+    """
+    launch = launch or launch_in_excel
+    wait = wait or wait_for_workbook
     src = os.path.expanduser(src)
     check_md5(src, md5)
     d = tempfile.mkdtemp(prefix=TEMP_PREFIX)
-    copy = os.path.join(d, os.path.basename(src))
+    name = f"{os.path.basename(d)}-{os.path.basename(src)}"
+    copy = os.path.join(d, name)
     shutil.copyfile(src, copy)
     copy = assert_temp(copy)
     check_md5(copy, md5)
     _state.clear()
-    _state.update(path=copy, dir=os.path.dirname(copy), name=os.path.basename(copy))
-    osascript(script_open(assert_temp(copy)))
-    if osascript is _real_osascript:          # a stubbed runner has no Excel to wait on
-        deadline = time.monotonic() + timeout
-        while osascript(script_exists(_state["name"])) != "true":
-            if time.monotonic() > deadline:
-                raise ExcelError(f"Excel did not open {copy} within {timeout}s")
-            time.sleep(0.5)
+    if osascript(script_exists(name)) == "true":
+        raise ExcelError(f"a workbook named {name} is already open: refusing")
+    launch(copy)
+    wait(name, timeout)
+    opened = full_name_to_posix(parse_as_value(osascript(script_full_name(name))))
+    if os.path.realpath(opened) != copy:
+        # Not ours: never touch it (no close), just stop.
+        raise ExcelError(f"Excel's workbook {name} is {opened}, not the temp copy {copy}: "
+                         f"aborting without closing anything")
+    _state.update(path=copy, dir=d, name=name)
     return copy
-
-
-_real_osascript = osascript
 
 
 def front():
@@ -490,19 +608,34 @@ def select(ref, home=False):
     osascript(script_select(ref, _name(), home=home))
 
 
+def visible_sheets():
+    return [l for l in parse_as_value(osascript(script_visible_sheets(_name()))).splitlines()
+            if l]
+
+
+def active_sheet():
+    return parse_as_value(osascript(script_active_sheet_name(_name())))
+
+
+def activate_sheet(sheet):
+    osascript(script_activate_sheet(sheet, _name()))
+
+
 def geometry(ref):
-    g = parse_numbers(osascript(script_geometry(ref, _name())))
-    if len(g) != 6:
-        raise ExcelError(f"unexpected geometry for {ref}: {g}")
-    return g
+    return geometry_from_numbers(parse_numbers(osascript(script_geometry(ref, _name()))))
 
 
 def cell_rect(ref):
-    """(x, y, w, h) of the cell/range in global screen points. Needs calibrate()."""
-    cal = _state.get("cal")
-    if cal is None:
+    """(x, y, w, h) of the cell (its merge area) or range in global screen points.
+    Needs the ref's sheet to be active and calibrated (pin() calibrates every visible one)."""
+    cals = _state.get("cal") or {}
+    sheet, _ = parse_ref(ref)
+    if not cals:
         raise ExcelError("grid origin unknown: calibrate() once per run first")
-    return rect_from_geometry(geometry(ref), cal)
+    sheet = sheet or active_sheet()
+    if sheet not in cals:
+        raise ExcelError(f"sheet {sheet!r} was not calibrated: calibrate() it first")
+    return rect_from_geometry(geometry(ref), cals[sheet])
 
 
 def grab_frame(out_dir=None, seconds=0.4):
@@ -522,35 +655,54 @@ def grab_frame(out_dir=None, seconds=0.4):
     return png, meta
 
 
-def calibrate():
-    """Select A1 at scroll (1, 1), find its border in one frame, store the grid origin."""
-    zoom = _state.get("zoom")
-    if zoom is None:
-        raise ExcelError("call pin() before calibrate(): the zoom is unknown")
+def calibrate(cells=CALIBRATION_CELLS):
+    """Calibrate the ACTIVE sheet: scroll home, then select candidate cells in turn until
+    one (merge area included) fits on screen and its border is found in one frame. The
+    origin is per sheet because the row-header width depends on the row numbers shown."""
+    zoom, win = _state.get("zoom"), _state.get("window")
+    if zoom is None or win is None:
+        raise ExcelError("call pin() before calibrate(): zoom/window unknown")
+    sheet = active_sheet()
     select("A1", home=True)
-    time.sleep(0.3)
-    g = geometry("A1")
-    png, meta = grab_frame()
-    scale = float(meta["scale"])
-    f = zoom / 100.0
-    edges = find_selection_edges(png, g[2] * f * scale, g[3] * f * scale)
-    cal = origin_from_a1(edges, g, zoom, meta["window_frame"], scale)
-    _state["cal"] = cal
-    _state["window_frame"] = meta["window_frame"]
-    return cal
+    reasons = []
+    for cell in cells:
+        g = geometry(cell)
+        if not fits_for_calibration(g, zoom, win[0], win[1]):
+            reasons.append(f"{cell}: {g['width']:.0f}x{g['height']:.0f} pt doesn't fit")
+            continue
+        select(cell)
+        time.sleep(0.3)
+        png, meta = grab_frame()
+        scale = float(meta["scale"])
+        f = zoom / 100.0
+        try:
+            edges = find_selection_edges(png, g["width"] * f * scale, g["height"] * f * scale)
+            cal = origin_from_cell(edges, g, zoom, meta["window_frame"], scale)
+        except CalibrationError as e:
+            reasons.append(f"{cell}: {e}")
+            continue
+        _state.setdefault("cal", {})[sheet] = cal
+        _state["window_frame"] = meta["window_frame"]
+        select("A1", home=True)
+        return cal
+    raise CalibrationError(f"could not calibrate sheet {sheet!r}: " + "; ".join(reasons))
 
 
 def pin(width, height, zoom, x=36, y=60):
-    """Window bounds + zoom on every sheet + formula bar on; refuse Dark appearance; collapse
-    the ribbon (cmd+opt+r via kdrec) if it is expanded. Calibrates the grid origin."""
+    """Window bounds + zoom on every visible sheet + formula bar on; refuse Dark appearance;
+    collapse the ribbon (cmd+opt+r via kdrec) if it is expanded. Calibrates every visible
+    sheet, then returns to the sheet that was active."""
     check_light_appearance()
     osascript(script_pin(_name(), x, y, width, height, zoom))
     _state["zoom"] = int(zoom)
+    _state["window"] = (float(width), float(height))
+    _state["cal"] = {}
     time.sleep(0.5)
     b = front().get("bounds") or {}
     want = {"x": x, "y": y, "w": width, "h": height}
     if any(abs(float(b.get(k, -1e9)) - v) > 2 for k, v in want.items()):
         raise ExcelError(f"window bounds are {b}, wanted {want}")
+    first = active_sheet()
     cal = calibrate()
     if ribbon_expanded(cal.origin_y - y):
         kdrec.run(*kdrec.args_for_key("cmd+opt+r"))
@@ -559,16 +711,23 @@ def pin(width, height, zoom, x=36, y=60):
         if ribbon_expanded(cal.origin_y - y):
             raise ExcelError(f"ribbon still looks expanded after cmd+opt+r "
                              f"(grid top {cal.origin_y - y:.0f} pt below window top)")
-    return cal
+    for sheet in visible_sheets():
+        if sheet != first:
+            activate_sheet(sheet)
+            calibrate()
+    activate_sheet(first)
+    return dict(_state["cal"])
 
 
 def close_no_save():
-    """Close the temp copy without saving and delete its temp dir."""
+    """Close the temp copy without saving; delete its temp dir only once Excel confirms the
+    workbook is gone (a failed close keeps the copy, and raises)."""
     if "name" not in _state:
         return
-    try:
-        osascript(script_close(_state["name"]))
-    finally:
-        d = assert_temp(os.path.join(_state["dir"], _state["name"]))
-        shutil.rmtree(os.path.dirname(d), ignore_errors=True)
-        _state.clear()
+    name = _state["name"]
+    osascript(script_close(name))
+    if osascript(script_exists(name)) != "false":
+        raise ExcelError(f"{name} is still open after close; temp copy kept")
+    d = assert_temp(os.path.join(_state["dir"], name))
+    shutil.rmtree(os.path.dirname(d), ignore_errors=True)
+    _state.clear()

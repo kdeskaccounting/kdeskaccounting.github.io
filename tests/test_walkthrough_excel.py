@@ -3,6 +3,7 @@ drives Excel is live-only (KDESK_LIVE_MAC=1, after Stephen grants Automation/Acc
 """
 import os
 import pathlib
+import re
 import tempfile
 
 import pytest
@@ -83,20 +84,159 @@ def test_accepts_file_in_run_temp_dir():
         os.rmdir(d)
 
 
-def test_open_copy_copies_into_temp_and_opens_only_the_copy(tmp_path, monkeypatch):
+class FakeExcel:
+    """Stands in for osascript: answers exists / full name; records every script."""
+
+    def __init__(self, open_names=(), full_name=None):
+        self.open_names = set(open_names)
+        self.full_name = full_name
+        self.scripts = []
+
+    def __call__(self, script):
+        self.scripts.append(script)
+        m = re.search(r'exists workbook "([^"]+)"', script)
+        if m:
+            return "true" if m.group(1) in self.open_names else "false"
+        m = re.search(r'get full name of workbook "([^"]+)"', script)
+        if m:
+            return '"' + (self.full_name or "") + '"'
+        m = re.search(r'close workbook "([^"]+)" saving no', script)
+        if m:
+            self.open_names.discard(m.group(1))
+        return ""
+
+
+def _open(tmp_path, monkeypatch, fake=None, full_name=None):
     src = tmp_path / "Book One.xlsx"
     src.write_bytes(b"abc")
-    scripts = []
-    monkeypatch.setattr(excel, "osascript", lambda s: scripts.append(s) or "")
+    launched = []
     monkeypatch.setattr(excel, "_state", {})
-    copy = excel.open_copy(str(src), "900150983cd24fb0d6963f7d28e17f72")
+
+    def launch(path):
+        launched.append(path)
+        name = os.path.basename(path)
+        fake.open_names.add(name)
+        fake.full_name = full_name(path) if full_name else path
+
+    fake = fake or FakeExcel()
+    monkeypatch.setattr(excel, "osascript", fake)
+    copy = excel.open_copy(str(src), "900150983cd24fb0d6963f7d28e17f72", launch=launch,
+                           wait=lambda name, timeout: None)
+    return src, copy, launched, fake
+
+
+def test_open_copy_copies_into_temp_under_unique_name_and_opens_only_the_copy(
+        tmp_path, monkeypatch):
+    src, copy, launched, fake = _open(tmp_path, monkeypatch)
     try:
-        assert copy != str(src)
         assert excel.assert_temp(copy) == copy
+        name = os.path.basename(copy)
+        assert name != src.name and name.startswith(excel.TEMP_PREFIX)
+        assert name.endswith("-Book One.xlsx")
         assert pathlib.Path(copy).read_bytes() == b"abc"
-        assert len(scripts) == 1
-        assert copy in scripts[0] and str(tmp_path) not in scripts[0]
-        assert excel._state["name"] == "Book One.xlsx"
+        assert launched == [copy]
+        assert not any(str(tmp_path) in s for s in fake.scripts)
+        assert excel._state["name"] == name
+    finally:
+        os.unlink(copy)
+        os.rmdir(os.path.dirname(copy))
+
+
+def test_open_copy_refuses_if_name_already_open(tmp_path, monkeypatch):
+    class AlwaysOpen(FakeExcel):
+        def __call__(self, script):
+            self.scripts.append(script)
+            return "true" if "exists workbook" in script else ""
+    fake = AlwaysOpen()
+    with pytest.raises(excel.ExcelError, match="already open"):
+        _open(tmp_path, monkeypatch, fake=fake)
+    assert not any("close" in s for s in fake.scripts)
+
+
+def test_open_copy_aborts_without_closing_when_workbook_is_not_the_copy(tmp_path, monkeypatch):
+    fake = FakeExcel()
+    with pytest.raises(excel.ExcelError, match="aborting without closing"):
+        _open(tmp_path, monkeypatch, fake=fake,
+              full_name=lambda p: "/Users/x/kdeskaccountingtemplates/Book One.xlsx")
+    assert not any("close" in s for s in fake.scripts)
+    assert excel._state == {}                      # close_no_save() now does nothing
+    excel.close_no_save()
+    assert not any("close" in s for s in fake.scripts)
+
+
+def test_open_copy_accepts_hfs_full_name(tmp_path, monkeypatch):
+    src, copy, launched, fake = _open(
+        tmp_path, monkeypatch, full_name=lambda p: "Macintosh HD" + p.replace("/", ":"))
+    try:
+        assert excel._state["path"] == copy
+    finally:
+        os.unlink(copy)
+        os.rmdir(os.path.dirname(copy))
+
+
+def test_full_name_to_posix():
+    assert excel.full_name_to_posix("/private/var/a.xlsx") == "/private/var/a.xlsx"
+    assert excel.full_name_to_posix("Macintosh HD:private:var:a.xlsx") == "/private/var/a.xlsx"
+
+
+def test_launch_uses_launchservices(monkeypatch):
+    d = tempfile.mkdtemp(prefix=excel.TEMP_PREFIX)
+    p = os.path.join(d, "b.xlsx")
+    seen = []
+
+    class R:
+        returncode = 0
+        stderr = ""
+    monkeypatch.setattr(excel.subprocess, "run", lambda cmd, **k: seen.append(cmd) or R())
+    try:
+        excel.launch_in_excel(p)
+    finally:
+        os.rmdir(d)
+    assert seen == [["open", "-a", "Microsoft Excel", os.path.realpath(p)]]
+
+
+def test_launch_refuses_original(monkeypatch):
+    monkeypatch.setattr(excel.subprocess, "run", lambda *a, **k: pytest.fail("ran"))
+    with pytest.raises(excel.NotATempCopy):
+        excel.launch_in_excel(os.path.expanduser("~/kdeskaccountingtemplates/x.xlsx"))
+
+
+def test_close_no_save_deletes_copy_only_after_close(tmp_path, monkeypatch):
+    src, copy, launched, fake = _open(tmp_path, monkeypatch)
+    excel.close_no_save()
+    assert any('saving no' in s for s in fake.scripts)
+    assert not os.path.exists(os.path.dirname(copy))
+    assert excel._state == {}
+
+
+def test_close_no_save_keeps_copy_when_close_fails(tmp_path, monkeypatch):
+    src, copy, launched, fake = _open(tmp_path, monkeypatch)
+
+    def failing(script):
+        if "close workbook" in script:
+            raise excel.ExcelError("osascript failed (rc 1): user canceled")
+        return fake(script)
+    monkeypatch.setattr(excel, "osascript", failing)
+    try:
+        with pytest.raises(excel.ExcelError):
+            excel.close_no_save()
+        assert os.path.exists(copy)
+    finally:
+        os.unlink(copy)
+        os.rmdir(os.path.dirname(copy))
+
+
+def test_close_no_save_keeps_copy_when_still_open(tmp_path, monkeypatch):
+    src, copy, launched, fake = _open(tmp_path, monkeypatch)
+
+    def stuck(script):
+        fake.scripts.append(script)
+        return "true" if "exists workbook" in script else ""
+    monkeypatch.setattr(excel, "osascript", stuck)
+    try:
+        with pytest.raises(excel.ExcelError, match="still open"):
+            excel.close_no_save()
+        assert os.path.exists(copy)
     finally:
         os.unlink(copy)
         os.rmdir(os.path.dirname(copy))
@@ -125,12 +265,6 @@ def test_as_string_escapes():
     assert excel.as_string('a "b" \\c') == '"a \\"b\\" \\\\c"'
 
 
-def test_script_open_uses_posix_file():
-    s = excel.script_open('/private/var/x/kdesk-wt-1/My "Book".xlsx')
-    assert 'tell application "Microsoft Excel"' in s
-    assert 'open (POSIX file "/private/var/x/kdesk-wt-1/My \\"Book\\".xlsx")' in s
-
-
 def test_script_value_targets_named_workbook_and_sheet():
     s = excel.script_value("Setup!C11", "Book.xlsx")
     assert 'get value of range "C11" of worksheet "Setup" of workbook "Book.xlsx"' in s
@@ -141,11 +275,32 @@ def test_script_value_without_sheet_uses_active_sheet():
     assert 'range "C11" of active sheet of workbook "Book.xlsx"' in s
 
 
-def test_script_geometry_reads_range_and_scroll_cell():
+def test_script_geometry_reads_merge_area_freeze_and_scroll():
     s = excel.script_geometry("Setup!B5", "Book.xlsx")
-    for bit in ("left position", "top", "width", "height", "scroll row of active window",
-                "scroll column of active window", "get offset", 'range "B5" of worksheet "Setup"'):
+    for bit in ('set r to merge area of range "B5" of worksheet "Setup"',
+                "left position of r", "top of r", "width of r", "height of r",
+                "freeze panes of w", "split row of w", "split column of w",
+                "scroll row of w", "scroll column of w", "get offset",
+                "row offset spr column offset spc"):
         assert bit in s, bit
+
+
+def test_script_geometry_multi_cell_range_has_no_merge_area():
+    s = excel.script_geometry("Setup!B5:C6", "Book.xlsx")
+    assert "merge area" not in s and 'set r to range "B5:C6"' in s
+
+
+def test_geometry_from_numbers():
+    g = excel.geometry_from_numbers(excel.parse_numbers(
+        "{64.0, 80.0, 64.0, 20.0, 1, 4, 2, 128.0, 300.0, 128.0, 60.0}"))
+    assert g["frozen"] is True and g["split_row"] == 4 and g["frozen_h"] == 60.0
+    with pytest.raises(excel.ExcelError):
+        excel.geometry_from_numbers([1, 2, 3])
+
+
+def test_script_visible_sheets_skips_hidden():
+    s = excel.script_visible_sheets("Book.xlsx")
+    assert "if visible of ws is sheet visible then" in s
 
 
 def test_script_pin_sets_bounds_zoom_every_sheet_and_formula_bar():
@@ -153,6 +308,11 @@ def test_script_pin_sets_bounds_zoom_every_sheet_and_formula_bar():
     assert "set bounds of active window to {36, 60, 1476, 960}" in s
     assert "set left position of active window to 36" in s       # fallback if bounds fails
     assert "repeat with ws in (worksheets of wb)" in s
+    # hidden sheets (e.g. _Lists) cannot be activated: the activate sits inside the check
+    i_if = s.index("if visible of ws is sheet visible then")
+    i_act = s.index("activate object ws")
+    i_end = s.index("end if", i_if)
+    assert i_if < i_act < i_end
     assert "set zoom of active window to 125" in s
     assert "set display formula bar to true" in s
     assert "activate object first_sheet" in s            # returns to the sheet it started on
@@ -257,16 +417,63 @@ def test_dialog_needs_visible_titles():
 
 # ---- geometry ------------------------------------------------------------------------------
 
-def test_rect_from_geometry_scales_by_zoom_and_adds_origin():
-    cal = excel.Calibration(origin_x=100.0, origin_y=200.0, zoom=125)
-    # B5 at left 64, top 80, 64x20 pt; sheet not scrolled (scroll cell A1 at 0,0)
-    assert excel.rect_from_geometry([64, 80, 64, 20, 0, 0], cal) == (180.0, 300.0, 80.0, 25.0)
+def G(left, top, w=64.0, h=20.0, frozen=False, split_row=0, split_col=0, scroll_left=0.0,
+      scroll_top=0.0, frozen_w=0.0, frozen_h=0.0):
+    return dict(left=left, top=top, width=w, height=h, frozen=frozen, split_row=split_row,
+                split_col=split_col, scroll_left=scroll_left, scroll_top=scroll_top,
+                frozen_w=frozen_w, frozen_h=frozen_h)
 
 
-def test_rect_from_geometry_subtracts_scroll_cell():
-    cal = excel.Calibration(origin_x=100.0, origin_y=200.0, zoom=100)
-    # scrolled so row 3 (top 40) is the first visible row
-    assert excel.rect_from_geometry([64, 80, 64, 20, 0, 40], cal) == (164.0, 240.0, 64.0, 20.0)
+CAL125 = excel.Calibration(origin_x=100.0, origin_y=200.0, zoom=125)
+CAL100 = excel.Calibration(origin_x=100.0, origin_y=200.0, zoom=100)
+
+
+def test_rect_from_geometry_no_freeze_scales_by_zoom_and_adds_origin():
+    assert excel.rect_from_geometry(G(64, 80), CAL125) == (180.0, 300.0, 80.0, 25.0)
+
+
+def test_rect_from_geometry_no_freeze_scrolled():
+    # scrolled so row 3 (top 40) and column B (left 64) are the first visible
+    assert excel.rect_from_geometry(G(128, 80, scroll_left=64, scroll_top=40), CAL100) == (
+        164.0, 240.0, 64.0, 20.0)
+
+
+def test_rows_frozen_unscrolled_is_plain_position():
+    # rows 1-4 frozen (80 pt); scrolling pane starts at row 5, not scrolled
+    g = G(64, 100, frozen=True, split_row=4, scroll_top=80, frozen_h=80)
+    assert excel.rect_from_geometry(g, CAL100)[:2] == (164.0, 300.0)
+
+
+def test_rows_frozen_scrolled_cell_adds_frozen_block_back():
+    # rows 1-4 frozen; scrolling pane scrolled to row 21 (top 400); cell at top 420
+    g = G(64, 420, frozen=True, split_row=4, scroll_top=400, frozen_h=80)
+    assert excel.rect_from_geometry(g, CAL100)[:2] == (164.0, 200.0 + 80 + 20)
+
+
+def test_frozen_cell_stays_put_while_pane_scrolls():
+    # row 2 (top 20) is inside the frozen block: scrolling does not move it
+    g = G(64, 20, frozen=True, split_row=4, scroll_top=400, frozen_h=80)
+    assert excel.rect_from_geometry(g, CAL100)[:2] == (164.0, 220.0)
+
+
+def test_rows_and_cols_frozen_mixed_cell():
+    # rows 1-4 and cols A-B frozen (128 pt); scrolled to col F (left 320), row 21 (top 400)
+    common = dict(frozen=True, split_row=4, split_col=2, scroll_left=320, scroll_top=400,
+                  frozen_w=128, frozen_h=80)
+    # A3: frozen both ways
+    assert excel.rect_from_geometry(G(0, 40, **common), CAL100)[:2] == (100.0, 240.0)
+    # H3: frozen row, scrolling column -> x = 128 + (448 - 320)
+    assert excel.rect_from_geometry(G(448, 40, **common), CAL100)[:2] == (356.0, 240.0)
+    # B30: frozen column, scrolling row -> y = 80 + (580 - 400)
+    assert excel.rect_from_geometry(G(64, 580, **common), CAL100)[:2] == (164.0, 460.0)
+    # H30 at zoom 125
+    x, y, w, h = excel.rect_from_geometry(G(448, 580, **common), CAL125)
+    assert (x, y, w, h) == (100 + 256 * 1.25, 200 + 260 * 1.25, 80.0, 25.0)
+
+
+def test_split_without_freeze_refused():
+    with pytest.raises(excel.ExcelError, match="split"):
+        excel.view_offset(G(0, 0, split_row=3))
 
 
 def test_cell_rect_requires_calibration(monkeypatch):
@@ -275,27 +482,57 @@ def test_cell_rect_requires_calibration(monkeypatch):
         excel.cell_rect("B5")
 
 
+def test_cell_rect_requires_that_sheet_calibrated(monkeypatch):
+    monkeypatch.setattr(excel, "_state", {"name": "Book.xlsx", "cal": {"Setup": CAL100}})
+    with pytest.raises(excel.ExcelError, match="Lease Schedule"):
+        excel.cell_rect("'Lease Schedule'!B5")
+
+
 def test_px_to_points():
     frame = {"x": 36.0, "y": 60.0, "w": 1440.0, "h": 900.0}
     assert excel.px_to_points(200, 100, frame, 2.0) == (136.0, 110.0)
 
 
-def test_origin_from_a1_uses_right_and_bottom_edges():
+def test_origin_from_cell_uses_right_and_bottom_edges():
     # A1 64x20 pt at zoom 125 -> 80x25 pt -> 160x50 px at scale 2. The left/top edges are
     # polluted by the header highlight; only right/bottom should matter.
     edges = {"left": 98.5, "top": 39.0, "right": 260.0, "bottom": 90.0}
     frame = {"x": 36.0, "y": 60.0, "w": 1440.0, "h": 900.0}
-    cal = excel.origin_from_a1(edges, [0, 0, 64, 20, 0, 0], 125, frame, 2.0)
+    cal = excel.origin_from_cell(edges, G(0, 0), 125, frame, 2.0)
     assert cal.origin_x == pytest.approx(36 + 260 / 2 - 80)
     assert cal.origin_y == pytest.approx(60 + 90 / 2 - 25)
     assert cal.zoom == 125
 
 
-def test_origin_from_a1_rejects_scale_mismatch():
+def test_origin_from_merged_a1():
+    # A1:D1 merged: 4 x 64 = 256 pt wide, 30 pt tall; zoom 100, scale 2 -> 512 x 60 px
+    edges = {"left": 100.0, "top": 50.0, "right": 612.0, "bottom": 110.0}
+    frame = {"x": 0.0, "y": 0.0, "w": 1440.0, "h": 900.0}
+    cal = excel.origin_from_cell(edges, G(0, 0, w=256, h=30), 100, frame, 2.0)
+    assert (cal.origin_x, cal.origin_y) == (50.0, 25.0)
+
+
+def test_origin_from_cell_in_scrolling_pane_with_frozen_rows():
+    # C10 (left 128, top 180) with rows 1-4 frozen (80 pt), pane at row 5 (top 80)
+    g = G(128, 180, frozen=True, split_row=4, scroll_top=80, frozen_h=80)
+    edges = {"left": 356.0, "top": 460.0, "right": 484.0, "bottom": 500.0}
+    frame = {"x": 0.0, "y": 0.0, "w": 1440.0, "h": 900.0}
+    cal = excel.origin_from_cell(edges, g, 100, frame, 2.0)
+    assert (cal.origin_x, cal.origin_y) == (242 - 192, 250 - 200)
+
+
+def test_origin_from_cell_rejects_scale_mismatch():
     edges = {"left": 100.0, "top": 40.0, "right": 300.0, "bottom": 90.0}   # 200 px wide
     frame = {"x": 0.0, "y": 0.0, "w": 1440.0, "h": 900.0}
     with pytest.raises(excel.CalibrationError, match="width"):
-        excel.origin_from_a1(edges, [0, 0, 64, 20, 0, 0], 125, frame, 2.0)   # expects 160
+        excel.origin_from_cell(edges, G(0, 0), 125, frame, 2.0)   # expects 160
+
+
+def test_fits_for_calibration():
+    assert excel.fits_for_calibration(G(128, 80), 125, 1440, 900)
+    assert not excel.fits_for_calibration(G(0, 0, w=20 * 64), 125, 1440, 900)   # A1:T1 merged
+    assert not excel.fits_for_calibration(G(0, 0, w=64, h=400), 125, 1440, 900)
+    assert not excel.fits_for_calibration(G(1200, 80), 125, 1440, 900)          # off right
 
 
 def test_ribbon_expanded_heuristic():
@@ -344,6 +581,18 @@ def test_find_selection_edges_ignores_attached_header_bars():
     assert abs(e["right"] - 320) <= 1 and abs(e["bottom"] - 100) <= 1
 
 
+def test_find_selection_edges_merged_selection():
+    # A merged A1:C1-style selection: 3 columns wide, crossing two gridlines, header bars on
+    img = _border(_sheet(), 160, 50, 640, 100)
+    img[44:50, 160:640] = GREEN
+    img[50:100, 154:160] = GREEN
+    e = excel.find_selection_edges(img, expect_w_px=480, expect_h_px=50)
+    assert abs(e["right"] - 640) <= 1 and abs(e["bottom"] - 100) <= 1
+    # a single-column expectation must NOT match the merged border
+    with pytest.raises(excel.CalibrationError):
+        excel.find_selection_edges(img, expect_w_px=160, expect_h_px=50)
+
+
 def test_find_selection_edges_accepts_pil_image():
     Image = pytest.importorskip("PIL.Image")
     img = Image.fromarray(_border(_sheet(), 320, 250, 480, 300))
@@ -371,31 +620,28 @@ def live_book():
     src, md5 = _live_source()
     path = excel.open_copy(src, md5)
     try:
-        excel.pin(1440, 900, 125)
+        excel.pin(1440, 900, 125)               # calibrates every visible sheet
         yield path
     finally:
         excel.close_no_save()
 
 
 @live
-def test_calibration_finds_a1_and_reports_origin(live_book):
-    cal = excel.calibrate()
-    assert cal.zoom == 125
-    front = excel.kdrec.run("front")
-    b = front["bounds"]
-    assert b["x"] < cal.origin_x < b["x"] + 120          # row headers are narrow
-    assert b["y"] < cal.origin_y < b["y"] + 260          # below title bar / tabs / formula bar
-    print("calibration", cal)
+def test_calibration_reports_origin_per_sheet(live_book):
+    cals = excel._state["cal"]
+    assert set(cals) == set(excel.visible_sheets())
+    b = excel.front()["bounds"]
+    for sheet, cal in cals.items():
+        assert cal.zoom == 125
+        assert b["x"] < cal.origin_x < b["x"] + 120, (sheet, cal)    # row headers are narrow
+        assert b["y"] < cal.origin_y < b["y"] + 260, (sheet, cal)    # below the chrome
+    print("calibration", cals)
 
 
-@live
-def test_cell_rect_matches_selection_border(live_book):
-    excel.calibrate()
-    excel.select("B5")
-    rect = excel.cell_rect("B5")
+def _border_matches(ref):
+    rect = excel.cell_rect(ref)
     png, meta = excel.grab_frame()
-    scale = meta["scale"]
-    frame = meta["window_frame"]
+    scale, frame = meta["scale"], meta["window_frame"]
     e = excel.find_selection_edges(png, expect_w_px=rect[2] * scale,
                                    expect_h_px=rect[3] * scale)
     want = {"left": (rect[0] - frame["x"]) * scale,
@@ -403,7 +649,33 @@ def test_cell_rect_matches_selection_border(live_book):
             "right": (rect[0] + rect[2] - frame["x"]) * scale,
             "bottom": (rect[1] + rect[3] - frame["y"]) * scale}
     for k in want:
-        assert abs(e[k] - want[k]) <= 2, (k, e, want)
+        assert abs(e[k] - want[k]) <= 2, (ref, k, e, want)
+
+
+@live
+def test_cell_rect_matches_selection_border(live_book):
+    sheet = excel.active_sheet()
+    excel.select("B5")
+    import time
+    time.sleep(0.3)
+    _border_matches(f"'{sheet}'!B5")
+
+
+@live
+@pytest.mark.parametrize("sheet, cell", [
+    ("Lease Schedule", "C12"),        # rows 1-9 frozen: scrolling-pane cell
+    ("Lease Schedule", "B4"),         # inside the frozen rows
+    ("Lease Schedule", "M40"),        # far cell, Excel scrolls to it: rounding drift
+    ("Lease Data", "D8"),             # rows 1-4 + cols A-B frozen
+    ("Payment Schedule", "L20"),      # rows 1-4 + cols A-J frozen
+])
+def test_cell_rect_matches_border_with_frozen_panes(live_book, sheet, cell):
+    import time
+    excel.activate_sheet(sheet)
+    ref = f"'{sheet}'!{cell}"
+    excel.select(ref)
+    time.sleep(0.3)
+    _border_matches(ref)
 
 
 @live
