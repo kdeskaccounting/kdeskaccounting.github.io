@@ -11,7 +11,7 @@
 //   kdrec front                                {"app", "pid", "title", "bounds", "windows": [{"title", "layer", "bounds"}], ...}
 //   kdrec record --title-contains T --fps 60 --out F.mov [--codec hevc|prores]
 //       first frame: {"started_host_time", "first_pts", "fps", "width", "height", "scale", ...}
-//       on SIGINT:   {"stopped_host_time", "frames", "captured", "duplicated", "dropped", "shifted"}
+//       on SIGINT:   {"stopped_host_time", "frames", "captured", "duplicated", "dropped", "shifted", "max_shift_slots", ...}
 //   kdrec move --x X --y Y --ms D              cubic in-out glide, 120 Hz mouseMoved
 //   kdrec click [--count N]                    left click at the current pointer position
 //   kdrec type --text S --cps 9 [--seed N]     ±25 % jitter from a fixed seed
@@ -314,12 +314,14 @@ func cmdType(_ a: Args) {
 /// sample is shifted, never thrown away). Slots ScreenCaptureKit leaves empty (it sends
 /// nothing while the window is unchanged) are filled with repeats of the newest picture:
 /// mostly by a frame-rate timer that only fills slots LAG behind "now" (so it never takes
-/// a slot a real sample is about to claim), plus at most MAX_FRAME_FILL repeats of the
+/// a slot a real sample is about to claim; LAG adapts to the worst arrival latency seen in
+/// the last second, plus a 2-slot margin, never below 3), plus at most MAX_FRAME_FILL repeats of the
 /// PREVIOUS picture just before a real sample. There are never long bursts, so the writer
 /// is not driven un-ready right before a real frame. A slot that cannot be filled is
 /// harmless: the timestamps are on the slot grid, so the previous frame simply holds.
 struct SlotPlan {
-    static let lag: Int64 = 3
+    static let minLag: Int64 = 3
+    static let lagMargin: Int64 = 2
     static let maxFrameFill: Int64 = 2
     static let maxTickFill: Int64 = 4
 
@@ -347,11 +349,36 @@ struct SlotPlan {
         return (first < real ? Array(first..<real) : [], real)
     }
 
-    /// Timer tick at `nowSlot`: repeat slots to append (with the newest picture).
-    static func onTick(lastSlot: Int64, nowSlot: Int64) -> [Int64] {
-        let last = min(nowSlot - lag, lastSlot + maxTickFill)
+    /// Arrival latency of a sample, in slots (host clock, offset-corrected).
+    func latencySlots(pts: Double, arrivalHost: Double) -> Double {
+        ((arrivalHost - hostOffset) - pts) * fps
+    }
+
+    /// How far behind "now" the timer must stay so real samples find their slot free.
+    static func lag(latencySlots: Double) -> Int64 {
+        let l = latencySlots.isFinite ? max(0, latencySlots) : 0
+        return max(minLag, Int64(l.rounded(.up)) + lagMargin)
+    }
+
+    /// Timer tick at `nowSlot`: repeat slots to append (with the newest picture), never past
+    /// `limit` (the last slot before a requested stop).
+    static func onTick(lastSlot: Int64, nowSlot: Int64, lag: Int64 = minLag,
+                       limit: Int64 = Int64.max) -> [Int64] {
+        let last = min(nowSlot - lag, lastSlot + maxTickFill, limit)
         return last > lastSlot ? Array((lastSlot + 1)...last) : []
     }
+}
+
+/// The largest value among the last `size` samples (arrival latencies, in slots).
+struct RecentMax {
+    let size: Int
+    var values: [Double] = []
+    init(size: Int) { self.size = size }
+    mutating func add(_ v: Double) {
+        values.append(v)
+        if values.count > size { values.removeFirst(values.count - size) }
+    }
+    var max: Double { values.max() ?? 0 }
 }
 
 func cmdSelftest() {
@@ -381,6 +408,30 @@ func cmdSelftest() {
     check(SlotPlan.onTick(lastSlot: 5, nowSlot: 10) == [6, 7], "tick fills up to now - lag")
     check(SlotPlan.onTick(lastSlot: 5, nowSlot: 8) == [], "tick never takes a slot within lag")
     check(SlotPlan.onTick(lastSlot: 5, nowSlot: 100) == [6, 7, 8, 9], "tick burst is capped")
+    check(SlotPlan.onTick(lastSlot: 5, nowSlot: 100, limit: 7) == [6, 7], "tick stops at a requested stop")
+    check(SlotPlan.lag(latencySlots: 0.9) == 3, "lag floor is 3")
+    check(SlotPlan.lag(latencySlots: 1.2) == 4, "lag = ceil(latency) + 2")
+    check(SlotPlan.lag(latencySlots: 6.0) == 8, "100 ms latency at 60 fps -> lag 8")
+    check(SlotPlan.lag(latencySlots: -.infinity) == 3 && SlotPlan.lag(latencySlots: .nan) == 3, "bad latency -> floor")
+    check(abs(p.latencySlots(pts: 1000.5, arrivalHost: 1000.6) - 6.0) < 1e-6, "latency in slots")
+    // 100 ms latency: with the adaptive lag the timer leaves the late sample's slot free.
+    var win = RecentMax(size: 3)
+    for v in [1.0, 6.0, 2.0] { win.add(v) }
+    check(win.max == 6.0, "recent max")
+    win.add(1.0); win.add(1.0); win.add(1.0)
+    check(win.max == 1.0, "old latencies age out")
+    // Timer ticks once per slot from slot 51 to 66; the sample for slot 60 arrives at 66.
+    func lastAfterTicks(lag: Int64) -> Int64 {
+        var last: Int64 = 50
+        for now in Int64(51)...66 {
+            if let top = SlotPlan.onTick(lastSlot: last, nowSlot: now, lag: lag).last { last = top }
+        }
+        return last
+    }
+    let late = SlotPlan.onFrame(lastSlot: lastAfterTicks(lag: SlotPlan.lag(latencySlots: 6.0)), slot: 60)
+    check(late.real == 60, "adaptive lag: a 6-slot-late sample keeps its own slot")
+    let fixed = SlotPlan.onFrame(lastSlot: lastAfterTicks(lag: 3), slot: 60)
+    check(fixed.real > 60, "(a fixed lag of 3 would have shifted it)")
     emit(["ok": true, "checks": checks])
 }
 
@@ -397,7 +448,11 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     var lastSlot: Int64 = -1
     var lastBuffer: CVPixelBuffer?     // the NEWEST complete picture, appended or not
     var timer: DispatchSourceTimer?
-    var captured = 0, duplicated = 0, dropped = 0, shifted = 0
+    var captured = 0, duplicated = 0, dropped = 0, shifted = 0, afterStop = 0
+    var maxShift: Int64 = 0
+    var latency = RecentMax(size: 60)            // the last ~second of real samples
+    var maxLatencySlots: Double = 0
+    var stopSlot: Int64?                         // set the moment SIGINT arrives
     var stopping = false
 
     init(out: URL, width: Int, height: Int, fps: Int32, codec: AVVideoCodecType) throws {
@@ -460,7 +515,16 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private func tick() {
         guard !stopping, let plan = plan else { return }
         repeatFrame(lastBuffer, SlotPlan.onTick(lastSlot: lastSlot,
-                                                nowSlot: plan.slot(host: CACurrentMediaTime())))
+                                                nowSlot: plan.slot(host: CACurrentMediaTime()),
+                                                lag: SlotPlan.lag(latencySlots: latency.max),
+                                                limit: stopSlot.map { $0 - 1 } ?? Int64.max))
+    }
+
+    /// Called on SIGINT, before stopCapture: nothing at or after the stop instant is written.
+    func requestStop(at stopHost: Double) {
+        queue.async {
+            if self.stopSlot == nil, let plan = self.plan { self.stopSlot = plan.slot(host: stopHost) }
+        }
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -470,8 +534,8 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
               let status = SCFrameStatus(rawValue: raw) else { return }
         guard status == .complete, let pixels = sb.imageBuffer else { return }
         let pts = sb.presentationTimeStamp.seconds
+        let host = CACurrentMediaTime()
         if plan == nil {
-            let host = CACurrentMediaTime()
             guard writer.startWriting() else {
                 fail("writer failed to start: \(writer.error?.localizedDescription ?? "unknown")")
             }
@@ -490,10 +554,17 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         guard let plan = plan else { return }
         let slot = plan.slot(pts: pts)
+        if let stop = stopSlot, slot >= stop { afterStop += 1; return }
+        let lat = plan.latencySlots(pts: pts, arrivalHost: host)
+        latency.add(lat)
+        maxLatencySlots = max(maxLatencySlots, lat)
         let step = SlotPlan.onFrame(lastSlot: lastSlot, slot: slot)
         let previous = lastBuffer
         lastBuffer = pixels                  // later repeats show THIS picture even if it drops
-        if step.real != slot { shifted += 1 }
+        if step.real != slot {
+            shifted += 1
+            maxShift = max(maxShift, step.real - slot)
+        }
         repeatFrame(previous, step.repeats)
         if append(pixels, slot: step.real) { captured += 1 } else { dropped += 1 }
     }
@@ -515,7 +586,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
             }
             // Hold the last frame up to the stop instant so the file lasts as long as the take.
             // endSession sets the duration, so any slot the writer will not take just holds.
-            let endSlot = max(self.lastSlot + 1, plan.slot(host: stopHost))
+            let endSlot = max(self.lastSlot + 1, self.stopSlot ?? plan.slot(host: stopHost))
             if endSlot - 1 > self.lastSlot {
                 self.repeatFrame(self.lastBuffer, Array((self.lastSlot + 1)...(endSlot - 1)))
             }
@@ -530,7 +601,10 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
                       "frames": Int(endSlot),
                       "duration": Double(endSlot) / Double(self.fps),
                       "captured": self.captured, "duplicated": self.duplicated,
-                      "dropped": self.dropped, "shifted": self.shifted])
+                      "dropped": self.dropped, "shifted": self.shifted,
+                      "max_shift_slots": Int(self.maxShift),
+                      "max_latency_slots": self.maxLatencySlots,
+                      "after_stop": self.afterStop])
                 exit(0)
             }
         }
@@ -613,6 +687,7 @@ func cmdRecord(_ a: Args) {
         guard let rec = activeRecorder else { fail("interrupted before capture started") }
         let stopHost = CACurrentMediaTime()
         src.cancel()
+        rec.requestStop(at: stopHost)        // stop filling at once, not when capture ends
         let stream = rec.stream
         stream?.stopCapture { _ in rec.stop(at: stopHost) }
     }

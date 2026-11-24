@@ -135,7 +135,7 @@ def test_record_slot_arithmetic_selftest():
     # dropped, timer never takes a slot a real sample may still claim) is pure Swift.
     kdrec.build()
     r = kdrec.run("selftest")
-    assert r["ok"] is True and r["checks"] >= 13
+    assert r["ok"] is True and r["checks"] >= 23
 
 
 def test_recording_stop_kills_on_timeout(tmp_path):
@@ -190,6 +190,7 @@ def test_record_two_seconds_of_textedit_window(tmp_path):
         stop = rec.stop()
         assert stop["frames"] > 0
         assert stop["dropped"] == 0, stop
+        assert stop["max_shift_slots"] <= 1, stop   # frame<->time mapping holds to 1 slot
     finally:
         subprocess.run(["osascript", "-e",
                         f'tell application "TextEdit" to close (every document whose name '
