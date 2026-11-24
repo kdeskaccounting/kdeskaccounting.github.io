@@ -537,6 +537,20 @@ def _row_mode(row):
     return vals[k], counts[k] / float(len(row))
 
 
+def _row_neutral_mode(row):
+    """The most common NEUTRAL grey (channels within 4, mean 200-248) in a pixel row and its
+    share of the row, or (None, 0.0). A strip of colour-coded tabs can be mostly colour, so its
+    plain mode is a tab colour; the strip background is still its commonest grey."""
+    import numpy as np
+    vals, counts = np.unique(row, axis=0, return_counts=True)
+    v = vals.astype("int16")
+    ok = ((v.max(axis=1) - v.min(axis=1)) <= 4) & (v.mean(axis=1) >= 200) & (v.mean(axis=1) <= 248)
+    if not ok.any():
+        return None, 0.0
+    k = np.flatnonzero(ok)[counts[ok].argmax()]
+    return vals[k], counts[k] / float(len(row))
+
+
 def _runs(flags, min_w):
     import numpy as np
     e = np.diff(np.concatenate(([0], flags.astype("int8"), [0])))
@@ -544,7 +558,7 @@ def _runs(flags, min_w):
             if b - a >= min_w]
 
 
-def find_tab_blocks(img, scale, band_pt=TAB_BAND_PT):
+def find_tab_blocks(img, scale, band_pt=TAB_BAND_PT, neutral_bg=False):
     """Sheet tabs as pixel boxes [(x0, y0, x1, y1)] (ends exclusive), left to right (R21).
 
     Tabs may be colour-coded, so colour says nothing about which tab is which: the strip is
@@ -561,10 +575,16 @@ def find_tab_blocks(img, scale, band_pt=TAB_BAND_PT):
     min_w = TAB_MIN_W_PT * float(scale)
     rows = []
     for y in range(top, arr.shape[0]):
-        mode, frac = _row_mode(arr[y])
-        neutral = int(mode.max()) - int(mode.min()) <= 4 and 200 <= int(mode.mean()) <= 248
-        if not neutral or frac >= TAB_ROW_MAX_MODE:
-            continue
+        if neutral_bg:                      # mostly-coloured strip: bg = commonest grey
+            mode, frac = _row_neutral_mode(arr[y])
+            if mode is None or frac >= TAB_ROW_MAX_MODE:
+                continue
+            mode = mode.astype("int16")
+        else:
+            mode, frac = _row_mode(arr[y])
+            neutral = int(mode.max()) - int(mode.min()) <= 4 and 200 <= int(mode.mean()) <= 248
+            if not neutral or frac >= TAB_ROW_MAX_MODE:
+                continue
         nonbg = np.abs(arr[y] - mode).max(axis=1) > TAB_BG_TOL
         if len(_runs(nonbg, min_w)) >= 2:
             rows.append((y, tuple(int(v) for v in mode)))
@@ -649,6 +669,11 @@ def tabs_from_frame(img, frame, scale, sheets):
     visible sheets in tab order). Refuses unless there is exactly one block per sheet.
     Colour-coded tabs are segmented by colour; plain tabs fall back to divider lines."""
     blocks = find_tab_blocks(img, scale)
+    if len(blocks) != len(sheets):
+        # tabs so wide they are most of the strip: take the strip's grey as background
+        wide = find_tab_blocks(img, scale, neutral_bg=True)
+        if len(wide) == len(sheets):
+            blocks = wide
     if not blocks:                          # no colour-coded tabs at all: plain strip
         blocks = find_plain_tab_blocks(img, scale, len(sheets))
     if len(blocks) != len(sheets):
@@ -1028,7 +1053,11 @@ def pin(width=1440, height=860, zoom=125, x=36, y=33):
     _state["bounds"] = b
     _state["window"] = (b["w"], b["h"])
     y = b["y"]
-    first = active_sheet()
+    # Excel scrolls the tab strip to keep the active tab in view: start from the first visible
+    # sheet so the strip is scrolled home before its tabs are measured.
+    first = visible_sheets()[0]
+    activate_sheet(first)
+    time.sleep(0.3)
     cal = calibrate()
     if ribbon_expanded(cal.origin_y - y):
         kdrec.run(*kdrec.args_for_key("cmd+opt+r"))

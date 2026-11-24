@@ -152,6 +152,13 @@ class _Run:
     def check(self, what):
         self.check_kill(what)
         raw = self.kdrec.run("front")
+        # Universal Control (a shared keyboard/mouse from an iPad or another Mac) can surface
+        # for a moment with no window of its own; give Excel up to UC_GRACE_S to come back.
+        waited = 0.0
+        while raw.get("app") == UNIVERSAL_CONTROL and waited < UC_GRACE_S:
+            self.sleep(0.25)
+            waited += 0.25
+            raw = self.kdrec.run("front")
         _debug(self.excel, f"front ({what}): title={raw.get('title')!r} windows="
                f"{[(w.get('title'), w.get('layer')) for w in raw.get('windows') or []]}")
         f, indicator = strip_capture_indicator(raw, self.name)
@@ -242,6 +249,10 @@ class _Run:
         else:
             raise RunAborted(f"unknown action {do!r}")
         return float(first["start_host_time"]), float(last["end_host_time"])
+
+
+UNIVERSAL_CONTROL = "com.apple.universalcontrol"
+UC_GRACE_S = 3.0
 
 
 def _clock_for(kdrec):

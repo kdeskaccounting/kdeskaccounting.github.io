@@ -861,3 +861,30 @@ def test_workbook_name(monkeypatch):
     from walkthrough import excel
     monkeypatch.setattr(excel, "_state", {"name": WB})
     assert excel.workbook_name() == WB
+
+
+def test_universal_control_blip_is_tolerated_then_aborts_if_it_stays():
+    from walkthrough import recorder
+    excel_front = {"app": recorder.EXCEL_BUNDLE, "title": "Book.xlsx", "titles_visible": True,
+                   "bounds": {"x": 0, "y": 0, "w": 10, "h": 10}, "windows": []}
+    uc = {"app": recorder.UNIVERSAL_CONTROL, "title": "", "titles_visible": True, "windows": []}
+
+    class K:
+        def __init__(self, seq): self.seq = list(seq)
+        def run(self, *a): return self.seq.pop(0) if len(self.seq) > 1 else self.seq[0]
+
+    class E:
+        def workbook_name(self): return "Book.xlsx"
+        def dialog_present(self): return None
+        def grid_signature(self): return (1.0,)
+
+    r = recorder._Run(E(), K([uc, uc, excel_front]), "/tmp", None, None, lambda s: None, True)
+    r.name = "Book.xlsx"
+    try:
+        r.check("blip")
+    except recorder.RunAborted as e:
+        assert "focus lost" not in str(e), e
+    r2 = recorder._Run(E(), K([uc]), "/tmp", None, None, lambda s: None, True)
+    r2.name = "Book.xlsx"
+    with pytest.raises(recorder.RunAborted, match="focus lost"):
+        r2.check("stuck")
