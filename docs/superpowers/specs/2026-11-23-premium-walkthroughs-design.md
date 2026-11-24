@@ -97,7 +97,8 @@ this public repo.
     characters are left to narrate. Never buy credits or change the plan, and never fall back
     to another voice.
 - **Actions keyed to words.** The script says what happens on which word, for example: "on
-  'rate', select Setup!C11 and type 5.25". The recorder waits for each action's word time. So
+  'rate', select Setup!C11 and type 5.25". The recorder follows that timeline, and the edit
+  re-times sections onto their words (see review item 2). So
   the narration is synthesised first and the recording follows its timeline.
 - **Scripts.** Start from each spec's existing narration and tighten it into how Stephen talks:
   plain, first person where natural, no hype.
@@ -110,8 +111,8 @@ this public repo.
     - the weighted-average disclosures on Rollforward.
 - **Source files.** Each video opens a fresh copy of the current shipped paid file, the same file
   Gumroad serves.
-  - Copy it to a temp directory first. Never open or save the original in
-    `~/kdeskaccountingtemplates/`.
+  - Copy it to a temp directory first. Never open or save any original, whether in
+    `~/kdeskaccountingtemplates/` or the main checkout's `dist/templates/`.
   - Close it without saving.
   - Show the file's own sample data. Any input typed on camera must make the workbook do
     something true and visible.
@@ -224,8 +225,8 @@ sourced and its `bed.lufs` measured, because the repo has none yet.
 ## Left to the builder
 
 - **Mouse and keyboard tooling.** Choose how to drive them: AppleScript or JXA for Excel, and
-  Quartz events through pyobjc or `cliclick` (not installed) for the mouse. Choose how to record:
-  ffmpeg avfoundation or ScreenCaptureKit.
+  Quartz events through pyobjc or `cliclick` (not installed) for the mouse. Recording uses
+  ScreenCaptureKit window capture (review item 3).
   - Whether the visible cursor is the real system cursor or one redrawn in post from logged
     positions is the builder's call, as long as it looks smooth.
   - macOS Screen Recording and Accessibility permissions will need Stephen to click Allow once.
