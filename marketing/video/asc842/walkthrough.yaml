@@ -20,7 +20,7 @@ beats:
   # ---- Instructions (the workbook opens on this tab) -------------------------------------
   - id: intro
     narration: >-
-      This is my ASC 842 lease accounting workbook, version two point one. It handles up to
+      This is my ASC eight forty-two lease accounting workbook, version two point one. It handles up to
       twenty leases, operating, finance and short-term, in plain Excel with no macros. There
       are eight working tabs plus this Instructions tab, which lists the steps in order. I'll go
       through them with the sample leases that ship in the file.

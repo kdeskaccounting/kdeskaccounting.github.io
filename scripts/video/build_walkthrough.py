@@ -15,7 +15,7 @@ sys.path.insert(0, str(HERE))
 
 BUILD = HERE / "build" / "walkthrough"
 NARRATE = HERE / "narrate.py"
-SAY_TEXT = ("This is the ASC 842 lease workbook. The ASC 340-40 kit. Your IBR. "
+SAY_TEXT = ("This is my ASC eight forty-two lease accounting workbook. The ASC 340-40 kit. Your IBR. "
             "Twelve thousand four hundred fifty dollars and sixty cents.")
 
 
