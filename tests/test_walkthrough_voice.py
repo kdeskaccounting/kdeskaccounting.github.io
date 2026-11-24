@@ -81,3 +81,28 @@ def test_other_failure_passes_rc(tmp_path):
 
     assert bw.narrate_stage(str(_spec(tmp_path)), run=run, resolve=lambda n: "VID",
                             out_root=tmp_path / "out") == 2
+
+
+def test_narrate_stage_never_prints_voice_id(tmp_path, capsys):
+    import build_walkthrough as bw
+
+    def run(cmd, **kw):
+        if "--dry-run" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, "total: 5 characters\nprovider elevenlabs · voice VID · m\n", "e VID")
+        return subprocess.CompletedProcess(cmd, 2, "ok voice VID\n", "bad VID")
+
+    bw.narrate_stage(str(_spec(tmp_path)), run=run, resolve=lambda n: "VID", out_root=tmp_path / "o")
+    cap = capsys.readouterr()
+    assert "VID" not in cap.out and "VID" not in cap.err
+
+
+def test_say_test_never_prints_voice_id(tmp_path, capsys):
+    pytest.importorskip("yaml")
+    import build_walkthrough as bw
+
+    def run(cmd, **kw):
+        return subprocess.CompletedProcess(cmd, 2, "voice VID\n", "bad VID")
+
+    bw.say_test(run=run, resolve=lambda n: "VID", out_root=tmp_path, play=False)
+    cap = capsys.readouterr()
+    assert "VID" not in cap.out and "VID" not in cap.err

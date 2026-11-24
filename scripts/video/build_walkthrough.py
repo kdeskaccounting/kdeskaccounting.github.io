@@ -41,13 +41,13 @@ def narrate_stage(spec_path, run=subprocess.run, resolve=None, out_root=None):
     base = [sys.executable, str(NARRATE), "--spec", str(nspec)]
     vid = (resolve or voice.voice_id)(spec["voice_name"])
     dry = run(base + ["--dry-run", "--voice", vid], capture_output=True, text=True)
-    print(dry.stdout, end="")
+    print(dry.stdout.replace(vid, "<voice>"), end="")
     if dry.returncode != 0:
         print(dry.stderr.replace(vid, "<voice>"), end="", file=sys.stderr)
         return dry.returncode
     res = run(base + ["--out", str(audio), "--voice", vid, "--require-provider", "elevenlabs"],
               capture_output=True, text=True)
-    print(res.stdout, end="")
+    print((res.stdout or "").replace(vid, "<voice>"), end="")
     err = res.stderr or ""
     if res.returncode == 0:
         return 0
@@ -72,7 +72,7 @@ def say_test(run=subprocess.run, resolve=None, out_root=None, play=True):
     res = run([sys.executable, str(NARRATE), "--spec", str(sp), "--out", str(root),
                "--voice", vid, "--require-provider", "elevenlabs"],
               capture_output=True, text=True)
-    print(res.stdout, end="")
+    print((res.stdout or "").replace(vid, "<voice>"), end="")
     if res.returncode:
         print((res.stderr or "").replace(vid, "<voice>"), end="", file=sys.stderr)
         return res.returncode
