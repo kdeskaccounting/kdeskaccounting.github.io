@@ -69,3 +69,24 @@ def test_first_target_before_actual_start_shrinks_lead_in():
 def test_out_of_order_targets_refused():
     with pytest.raises(retime.RetimeError):
         retime.plan([ev(0, 3.0, 1.0, 1.2), ev(1, 2.0, 2.0, 2.2)])
+
+
+def test_cut_segment_src_time_defined_and_monotonic():
+    segs = retime.plan([ev(0, 1.0, 1.0, 2.05), ev(1, 2.0, 3.0, 3.4)])
+    assert any(s["dst_end"] - s["dst_start"] == 0 and s["src_end"] > s["src_start"] for s in segs)
+    ts = [i * 0.01 for i in range(0, 250)]
+    vals = [retime.src_time(segs, t) for t in ts]
+    assert all(b >= a - 1e-9 for a, b in zip(vals, vals[1:]))
+    assert retime.src_time(segs, 2.06) == pytest.approx(3.01)
+
+
+def test_exactly_tolerance_late_ok():
+    retime.plan([ev(0, 1.0, 1.0, 2.1), ev(1, 2.0, 2.2, 2.5)])
+
+
+def test_chain_of_within_tolerance_overruns():
+    segs = retime.plan([ev(0, 1.0, 1.0, 2.05), ev(1, 2.0, 2.1, 3.1),
+                        ev(2, 3.0, 3.2, 3.6)])
+    assert segs[-1]["dst_end"] == pytest.approx(3.05 + 1.0 + 0.4 - 0.05 + 0.05, abs=0.2)
+    for a, b in zip(segs, segs[1:]):
+        assert b["dst_start"] == pytest.approx(a["dst_end"])

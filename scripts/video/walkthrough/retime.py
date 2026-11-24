@@ -15,6 +15,12 @@ Rules:
   action starts at the previous action's dst end (late by <= tolerance_s, no hold).
 - Events never reorder: targets and actual times must be non-decreasing.
 - A zero-length src hold with a positive dst hold is a freeze frame (src_start == src_end).
+
+Consumer contract: segments may have a zero dst span (a "cut": src is skipped, which
+happens whenever the previous action ends at/after the next target, not only at target 0)
+or a zero src span (a freeze). Consumers map each output time t to the segment with
+dst_start <= t < dst_end, skipping zero-dst segments, and never divide by a zero span.
+Use src_time(segments, t) for this lookup.
 """
 
 
@@ -37,15 +43,17 @@ def plan(events_log, tolerance_s=0.1, duration=None):
     for ev in evs:
         a0, a1, t = float(ev["actual_start"]), float(ev["actual_end"]), float(ev["target_t"])
         i = ev["event_index"]
-        if a1 < a0 or a0 < src - 1e-9:
+        if a1 < a0 or a0 < src - 1e-6:
             raise RetimeError(f"event {i}: actual times out of order (start {a0}, end {a1})")
         if prev is not None:
             if t < prev["t"] - 1e-9:
                 raise RetimeError(f"event {i}: target {t} is before event {prev['i']} target {prev['t']}")
-            if dst - t > tolerance_s:
+            if dst - t > tolerance_s + 1e-9:
                 raise RetimeError(
                     f"retime overrun: event {prev['i']} ends at {dst:.3f}s on the target timeline, "
                     f"{dst - t:.3f}s after event {i} starts ({t:.3f}s), tolerance {tolerance_s}s")
+        a0 = max(a0, src)
+        a1 = max(a1, a0)
         hold_dst_end = max(t, dst)  # within tolerance: start late, no negative hold
         _seg(src, a0, dst, hold_dst_end, segs)
         _seg(a0, a1, hold_dst_end, hold_dst_end + (a1 - a0), segs)
@@ -57,3 +65,19 @@ def plan(events_log, tolerance_s=0.1, duration=None):
             raise RetimeError(f"duration {duration} is before the last action end {src}")
         _seg(src, duration, dst, dst + (duration - src), segs)
     return segs
+
+
+def src_time(segments, t):
+    """Source (recording) time shown at output time t. Skips zero-dst (cut) segments,
+    returns src_start for zero-src (freeze) segments, clamps outside the covered range."""
+    if not segments:
+        raise RetimeError("no segments")
+    if t <= segments[0]["dst_start"]:
+        return segments[0]["src_start"]
+    for s in segments:
+        d = s["dst_end"] - s["dst_start"]
+        if d <= 0:
+            continue
+        if s["dst_start"] <= t < s["dst_end"]:
+            return s["src_start"] + (t - s["dst_start"]) / d * (s["src_end"] - s["src_start"])
+    return segments[-1]["src_end"]
