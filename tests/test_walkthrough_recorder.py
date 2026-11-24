@@ -693,33 +693,70 @@ def test_values_match():
 
 # ---- R5 and the excel helpers the recorder uses (pure parts) --------------------------------
 
-def _tab_frame(np):
-    a = np.full((400, 600, 3), 255, dtype="uint8")
-    green = (33, 115, 70)
-    a[48:52, 100:200] = green                    # a cell selection near the top: not a tab
-    a[350:360, 220:300:3] = green                # tab name text (sparse)
-    a[370:374, 200:320] = green                  # the active tab's underline
-    return a
+TAB_STRIP = os.path.join(os.path.dirname(__file__), "fixtures", "excel-tab-strip.png")
+TAB_SHEETS = ["Instructions", "Setup", "Lease Data", "Payment Schedule", "Lease Schedule",
+              "JE Generator", "Rollforward", "Reconciliation", "Dashboard"]
 
 
-def test_find_active_tab_in_bottom_band():
+def test_tab_blocks_on_real_colour_coded_strip():
+    # A real capture (ASC 842 proof run), cropped to the bottom 200 px of a 2880 px wide
+    # window and downscaled x0.5, so scale 1.0 here. Tabs are colour-coded and the ACTIVE
+    # one (Lease Schedule) is pale green: colour cannot identify a tab, segmentation must.
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    from walkthrough import excel
+    blocks = excel.find_tab_blocks(TAB_STRIP, scale=1.0)
+    assert len(blocks) == 9
+    xs = [(x0 + x1) / 2 for x0, _, x1, _ in blocks]
+    assert xs == sorted(xs)
+    # "Setup" is the blue tab at about x 164-236 (328-472 at full size)
+    x0, y0, x1, y1 = blocks[1]
+    assert 155 <= x0 <= 172 and 228 <= x1 <= 245
+    assert 190 < (x0 + x1) / 2 < 210
+    assert 45 <= y0 <= 52 and 64 <= y1 <= 72                     # the tab row, not status
+    # the active (pale) tab is found too: Lease Schedule ~ 478-607
+    lx0, _, lx1, _ = blocks[4]
+    assert 470 <= lx0 <= 485 and 600 <= lx1 <= 615
+    # nothing right of Dashboard (the "+" at ~ 1040 is a glyph, not a tab)
+    assert blocks[-1][2] < 1030
+
+
+def test_tabs_from_frame_maps_blocks_to_visible_sheets_in_order():
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    from walkthrough import excel
+    frame = {"x": 36.0, "y": 33.0, "w": 1440.0, "h": 860.0}
+    tabs = excel.tabs_from_frame(TAB_STRIP, frame, 1.0, TAB_SHEETS)
+    assert list(tabs) == TAB_SHEETS
+    x, y, w, h = tabs["Setup"]
+    assert 36 + 190 < x + w / 2 < 36 + 210
+
+
+def test_tabs_from_frame_refuses_count_mismatch():
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    from walkthrough import excel
+    frame = {"x": 0.0, "y": 0.0, "w": 1440.0, "h": 860.0}
+    with pytest.raises(excel.ExcelError, match="9 sheet tab"):
+        excel.tabs_from_frame(TAB_STRIP, frame, 1.0, TAB_SHEETS[:8])
+
+
+def test_lone_border_row_below_strip_is_not_the_strip():
+    # live frame 3 s into the proof take: a single tab-border row under the strip qualified
+    # as "lowest block" and produced 2 bogus tabs; a strip must be TAB_MIN_H_PT tall
+    np = pytest.importorskip("numpy")
+    from PIL import Image
+    from walkthrough import excel
+    a = np.asarray(Image.open(TAB_STRIP).convert("RGB")).copy()
+    a[80] = a[60]                                   # one strip-like row in the status bar
+    blocks = excel.find_tab_blocks(a, scale=1.0)
+    assert len(blocks) == 9 and blocks[1][3] <= 72
+
+
+def test_tab_blocks_none_on_blank_frame():
     np = pytest.importorskip("numpy")
     from walkthrough import excel
-    assert excel.find_active_tab(_tab_frame(np), scale=2.0) == (200, 350, 320, 374)
-
-
-def test_find_active_tab_none_when_no_green_in_band():
-    np = pytest.importorskip("numpy")
-    from walkthrough import excel
-    a = np.full((400, 600, 3), 255, dtype="uint8")
-    assert excel.find_active_tab(a, scale=2.0) is None
-
-
-def test_tab_points_from_frame():
-    np = pytest.importorskip("numpy")
-    from walkthrough import excel
-    frame = {"x": 36.0, "y": 60.0, "w": 300.0, "h": 200.0}
-    assert excel.tab_points(_tab_frame(np), frame, 2.0) == (136.0, 235.0, 60.0, 12.0)
+    assert excel.find_tab_blocks(np.full((200, 600, 3), 238, dtype="uint8"), 2.0) == []
 
 
 def test_tab_rect_needs_calibrated_tab(monkeypatch):

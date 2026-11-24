@@ -514,41 +514,89 @@ def find_selection_edges(img, expect_w_px, expect_h_px, tol=0.25, max_thick=20, 
     return best[1]
 
 
-TAB_BAND_PT = 80        # the sheet-tab strip lies in the window's bottom 80 pt (plus status bar)
-TAB_GAP_PX = 6          # green columns closer than this belong to one tab
+TAB_BAND_PT = 100       # the sheet-tab strip + status bar lie in the window's bottom 100 pt
+TAB_BG_TOL = 6          # a pixel within this (max channel) of the strip's mode colour is bg
+TAB_MIN_W_PT = 20       # narrower runs are glyphs (scroll arrows, "+"), not tabs
+TAB_MIN_H_PT = 10       # a strip is at least this tall (a lone border row is not)
+TAB_MAX_GAP_PT = 24     # tabs sit a few pt apart; a wider gap ends the strip (before "+")
+TAB_ROW_MAX_MODE = 0.6  # a strip row is mostly tabs: its mode colour covers < 60 % of it
 
 
-def find_active_tab(img, scale, band_pt=TAB_BAND_PT):
-    """Pixel box (x0, y0, x1, y1), ends exclusive, of the ACTIVE sheet tab: the widest
-    cluster of Excel-green columns (its name and underline) in the frame's bottom band.
-    None if the band holds no green (tab scrolled out of the strip, or a different style)."""
+def _row_mode(row):
     import numpy as np
-    arr = _rgb_array(img)
+    vals, counts = np.unique(row, axis=0, return_counts=True)
+    k = counts.argmax()
+    return vals[k], counts[k] / float(len(row))
+
+
+def _runs(flags, min_w):
+    import numpy as np
+    e = np.diff(np.concatenate(([0], flags.astype("int8"), [0])))
+    return [(int(a), int(b)) for a, b in zip(np.flatnonzero(e == 1), np.flatnonzero(e == -1))
+            if b - a >= min_w]
+
+
+def find_tab_blocks(img, scale, band_pt=TAB_BAND_PT):
+    """Sheet tabs as pixel boxes [(x0, y0, x1, y1)] (ends exclusive), left to right (R21).
+
+    Tabs may be colour-coded, so colour says nothing about which tab is which: the strip is
+    segmented instead. In the frame's bottom band, a strip row has a neutral-grey mode
+    colour that covers well under all of it, and at least two wide non-background runs; the
+    LOWEST contiguous block of such rows at least TAB_MIN_H_PT tall (above the status bar)
+    is the strip. A column is
+    tab if it is non-background in most of the strip's rows (so tab text and the pointer do
+    not split a tab). Runs narrower than TAB_MIN_W_PT are glyphs; the strip ends at the
+    first gap wider than TAB_MAX_GAP_PT (the "+" and anything right of it)."""
+    import numpy as np
+    arr = _rgb_array(img).astype("int16")
     top = max(0, arr.shape[0] - int(round(band_pt * float(scale))))
-    mask = selection_green_mask(arr[top:])
-    cols = np.flatnonzero(mask.any(axis=0))
-    if cols.size == 0:
-        return None
-    clusters, start, prev = [], cols[0], cols[0]
-    for c in cols[1:]:
-        if c - prev > TAB_GAP_PX:
-            clusters.append((start, prev + 1))
-            start = c
-        prev = c
-    clusters.append((start, prev + 1))
-    x0, x1 = max(clusters, key=lambda c: c[1] - c[0])
-    rows = np.flatnonzero(mask[:, x0:x1].any(axis=1))
-    return (int(x0), int(top + rows[0]), int(x1), int(top + rows[-1] + 1))
+    min_w = TAB_MIN_W_PT * float(scale)
+    rows = []
+    for y in range(top, arr.shape[0]):
+        mode, frac = _row_mode(arr[y])
+        neutral = int(mode.max()) - int(mode.min()) <= 4 and 200 <= int(mode.mean()) <= 248
+        if not neutral or frac >= TAB_ROW_MAX_MODE:
+            continue
+        nonbg = np.abs(arr[y] - mode).max(axis=1) > TAB_BG_TOL
+        if len(_runs(nonbg, min_w)) >= 2:
+            rows.append((y, tuple(int(v) for v in mode)))
+    blocks = []
+    for y, mode in rows:
+        if blocks and y - blocks[-1][-1][0] <= 2:
+            blocks[-1].append((y, mode))
+        else:
+            blocks.append([(y, mode)])
+    tall = [b for b in blocks if b[-1][0] - b[0][0] + 1 >= TAB_MIN_H_PT * float(scale)]
+    if not tall:
+        return []
+    block = tall[-1]                    # the lowest tall block: the strip, not a border row
+    ys = sorted(y for y, _ in block)
+    mode = np.array(max(set(m for _, m in block), key=[m for _, m in block].count))
+    strip = arr[ys[0]:ys[-1] + 1]
+    votes = (np.abs(strip - mode).max(axis=2) > TAB_BG_TOL).mean(axis=0) >= 0.5
+    runs = _runs(votes, min_w)
+    tabs = runs[:1]
+    for a, b in runs[1:]:
+        if a - tabs[-1][1] > TAB_MAX_GAP_PT * float(scale):
+            break
+        tabs.append((a, b))
+    return [(a, ys[0], b, ys[-1] + 1) for a, b in tabs]
 
 
-def tab_points(img, frame, scale):
-    """The active tab as (x, y, w, h) global screen points, or None."""
-    box = find_active_tab(img, scale)
-    if box is None:
-        return None
-    x0, y0, x1, y1 = box
-    x, y = px_to_points(x0, y0, frame, scale)
-    return (x, y, (x1 - x0) / scale, (y1 - y0) / scale)
+def tabs_from_frame(img, frame, scale, sheets):
+    """{sheet: (x, y, w, h) global points}: tab blocks mapped in order onto `sheets` (the
+    visible sheets in tab order). Refuses unless there is exactly one block per sheet."""
+    blocks = find_tab_blocks(img, scale)
+    if len(blocks) != len(sheets):
+        raise CalibrationError(
+            f"found {len(blocks)} sheet tab(s) in the tab strip but the workbook has "
+            f"{len(sheets)} visible sheet(s) {list(sheets)}: is the strip scrolled or too "
+            "narrow for every tab?")
+    out = {}
+    for sheet, (x0, y0, x1, y1) in zip(sheets, blocks):
+        x, y = px_to_points(x0, y0, frame, scale)
+        out[sheet] = (x, y, (x1 - x0) / scale, (y1 - y0) / scale)
+    return out
 
 
 # ---- appearance / dialogs ------------------------------------------------------------------
@@ -745,8 +793,8 @@ def scroll_to(ref):
 
 
 def tab_rect(sheet):
-    """(x, y, w, h) of the sheet's tab in global screen points (R5), measured from the
-    active-tab highlight in that sheet's calibration frame."""
+    """(x, y, w, h) of the sheet's tab in global screen points (R5/R21): the tab strip is
+    segmented once in pin() and its blocks mapped in order to the visible sheets."""
     tabs = _state.get("tabs") or {}
     if sheet not in tabs:
         raise ExcelError(f"no calibrated tab for sheet {sheet!r} (calibrated: "
@@ -841,9 +889,7 @@ def calibrate(cells=CALIBRATION_CELLS):
             continue
         _state.setdefault("cal", {})[sheet] = cal
         _state["window_frame"] = meta["window_frame"]
-        tab = tab_points(png, meta["window_frame"], scale)
-        if tab is not None:
-            _state.setdefault("tabs", {})[sheet] = tab
+        _state["last_frame"] = (png, meta)
         select("A1", home=True)
         return cal
     raise CalibrationError(f"could not calibrate sheet {sheet!r}: " + "; ".join(reasons))
@@ -895,7 +941,11 @@ def pin(width=1440, height=860, zoom=125, x=36, y=33):
         if ribbon_expanded(cal.origin_y - y):
             raise ExcelError(f"ribbon still looks expanded after cmd+opt+r "
                              f"(grid top {cal.origin_y - y:.0f} pt below window top)")
-    for sheet in visible_sheets():
+    sheets = visible_sheets()
+    # R21: one frame, any sheet active: segment the tab strip and map blocks to sheets
+    png, meta = _state["last_frame"]
+    _state["tabs"] = tabs_from_frame(png, meta["window_frame"], float(meta["scale"]), sheets)
+    for sheet in sheets:
         if sheet != first:
             activate_sheet(sheet)
             calibrate()
