@@ -4,7 +4,7 @@ plan(events_log, tolerance_s=0.1, duration=None) -> segments
 {src_start, src_end, dst_start, dst_end}, contiguous and monotonic in both src and dst,
 covering src 0..duration (or ..last action end when duration is None). Time maps
 linearly inside a segment. Each action's actual_start lands on its target_t; the action
-span itself plays at 1x; holds (lead-in, between actions, tail) stretch or shrink.
+span itself plays at 1x (up to MAX_SPEEDUP faster only when it would overrun the next action's target); holds (lead-in, between actions, tail) stretch or shrink.
 
 Rules:
 - Lead-in: src [0, first actual_start] maps to dst [0, first target_t], so a first
@@ -34,13 +34,16 @@ def _seg(s0, s1, d0, d1, out):
     out.append({"src_start": s0, "src_end": s1, "dst_start": d0, "dst_end": d1})
 
 
+MAX_SPEEDUP = 2.0
+
+
 def plan(events_log, tolerance_s=0.1, duration=None):
     evs = sorted(events_log, key=lambda e: e["event_index"])
     segs = []
     src = 0.0
     dst = 0.0
     prev = None
-    for ev in evs:
+    for k, ev in enumerate(evs):
         a0, a1, t = float(ev["actual_start"]), float(ev["actual_end"]), float(ev["target_t"])
         i = ev["event_index"]
         if a1 < a0 or a0 < src - 1e-6:
@@ -55,9 +58,17 @@ def plan(events_log, tolerance_s=0.1, duration=None):
         a0 = max(a0, src)
         a1 = max(a1, a0)
         hold_dst_end = max(t, dst)  # within tolerance: start late, no negative hold
+        span = a1 - a0
+        if k + 1 < len(evs):
+            # An action that would run more than tolerance_s past the next action's target
+            # (typing is the usual one) plays faster, by at most MAX_SPEEDUP, so it ends on
+            # that target. Past the cap the overrun check on the next event still refuses.
+            room = float(evs[k + 1]["target_t"]) - hold_dst_end
+            if hold_dst_end + span - float(evs[k + 1]["target_t"]) > tolerance_s + 1e-9:
+                span = max(room, span / MAX_SPEEDUP)
         _seg(src, a0, dst, hold_dst_end, segs)
-        _seg(a0, a1, hold_dst_end, hold_dst_end + (a1 - a0), segs)
-        dst = hold_dst_end + (a1 - a0)
+        _seg(a0, a1, hold_dst_end, hold_dst_end + span, segs)
+        dst = hold_dst_end + span
         src = a1
         prev = {"i": i, "t": t}
     if duration is not None:

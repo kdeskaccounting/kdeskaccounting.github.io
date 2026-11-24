@@ -39,8 +39,21 @@ def test_action_span_not_stretched():
 
 def test_retime_overrun_fails():
     with pytest.raises(retime.RetimeError) as e:
-        retime.plan([ev(0, 1.0, 1.0, 2.5), ev(1, 2.0, 2.6, 3.0)])
+        retime.plan([ev(0, 1.0, 1.0, 3.5), ev(1, 2.0, 3.6, 4.0)])
     assert "event 0" in str(e.value) and "event 1" in str(e.value)
+
+
+def test_overrunning_action_sped_up_to_end_on_next_target():
+    # a 0.9 s typing action with 0.64 s until the next cue plays ~1.4x and ends on it
+    segs = retime.plan([ev(0, 10.0, 10.1, 11.0), ev(1, 10.64, 12.0, 12.4)], duration=13.0)
+    assert dst_of(segs, 10.1) == pytest.approx(10.0)
+    assert dst_of(segs, 11.0) == pytest.approx(10.64)
+    assert dst_of(segs, 12.0) == pytest.approx(10.64)
+
+
+def test_speedup_capped_at_max():
+    with pytest.raises(retime.RetimeError):
+        retime.plan([ev(0, 1.0, 1.0, 2.0), ev(1, 1.3, 2.1, 2.4)])  # needs 3.3x
 
 
 def test_overrun_within_tolerance_ok():
