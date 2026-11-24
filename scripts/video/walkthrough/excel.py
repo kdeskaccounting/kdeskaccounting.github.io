@@ -923,6 +923,42 @@ def tab_rect(sheet):
     return tabs[sheet]
 
 
+TAB_CHAR_PT = 6.5        # rough width of a tab-label character at the strip's font size
+TAB_PAD_PT = 30          # lock icon + padding around a tab label
+
+
+def tab_truncated(sheet):
+    """True if the sheet's measured tab is much narrower than its name needs: the strip is
+    too narrow for every tab and this one is cut off at the edge. Clicking it makes Excel
+    scroll the strip, which moves every other tab."""
+    w = tab_rect(sheet)[2]
+    return w < 0.6 * (len(sheet) * TAB_CHAR_PT + TAB_PAD_PT)
+
+
+def remeasure_tabs(active):
+    """Re-segment the tab strip from a fresh frame after Excel scrolled it. The strip shows a
+    contiguous run of the visible sheets that includes `active`: ending at it when it is near
+    the end (Excel scrolled right to reveal it), else starting at the first sheet."""
+    sheets = visible_sheets()
+    png, meta = grab_frame()
+    scale = float(meta["scale"])
+    blocks = find_tab_blocks(png, scale)
+    if not 0 < len(blocks) <= len(sheets):
+        blocks = find_tab_blocks(png, scale, neutral_bg=True)
+    if not 0 < len(blocks) <= len(sheets):
+        raise CalibrationError(f"re-measuring the tab strip found {len(blocks)} tab(s) for "
+                               f"{len(sheets)} sheet(s)")
+    m, i = len(blocks), sheets.index(active)
+    start = i - m + 1 if i >= m - 1 else 0
+    run = sheets[start:start + m]
+    tabs = {}
+    for sheet, (x0, y0, x1, y1) in zip(run, blocks):
+        x, y = px_to_points(x0, y0, meta["window_frame"], scale)
+        tabs[sheet] = (x, y, (x1 - x0) / scale, (y1 - y0) / scale)
+    _state["tabs"] = tabs
+    return tabs
+
+
 def dialog_present():
     return dialog_from_front(front(), _name())
 

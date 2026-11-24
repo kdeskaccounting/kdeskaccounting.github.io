@@ -224,9 +224,13 @@ class _Run:
         do = ev["do"]
         _debug(self.excel, f"act {ev}")
         if do == "tab":
+            cut_off = getattr(self.excel, "tab_truncated", lambda s: False)(ev["sheet"])
             first, _ = self._move_click(self.excel.tab_rect(ev["sheet"]))
             last = {"end_host_time": self._await_sheet(ev["sheet"])}
             self.active = ev["sheet"]
+            if cut_off:                     # Excel scrolled the strip to reveal this tab
+                self.sleep(0.3)
+                self.excel.remeasure_tabs(ev["sheet"])
         elif do == "select":
             ref = ev.get("cell") or ev["range"]
             first, last = self._move_click(self.excel.cell_rect(_first_cell(ref)))

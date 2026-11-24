@@ -901,3 +901,21 @@ def test_plain_uncoloured_tabs_segment_by_divider_lines():
     # README 61-196, Close Calendar 196-318, Reconciliations 318-440, JE 440-533, Sign-Off 533-615
     assert xs == [60, 196, 318, 440, 533]
     assert all(w >= 40 for w in widths)
+
+
+def test_remeasure_after_strip_scrolled_maps_tabs_ending_at_active(monkeypatch):
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    import pathlib
+    png = str(pathlib.Path(__file__).parent / "fixtures" / "excel-tab-strip-scrolled.png")
+    sheets = ["Instructions", "Dashboard", "Setup", "Financing Inputs", "Revenue Inputs",
+              "Fixed Expenses", "Variable Expenses", "CapEx", "Scenario Assumptions",
+              "Forecast Summary"]
+    monkeypatch.setattr(excel, "visible_sheets", lambda: sheets)
+    monkeypatch.setattr(excel, "grab_frame",
+                        lambda *a, **k: (png, {"scale": 2.0, "window_frame":
+                                               {"x": 36, "y": 33, "w": 1440, "h": 860}}))
+    tabs = excel.remeasure_tabs("Forecast Summary")
+    assert "Instructions" not in tabs                     # scrolled out of view
+    assert round(tabs["Dashboard"][0]) == 105 and round(tabs["Setup"][0]) == 209
+    assert round(tabs["Forecast Summary"][2]) > 140       # now shown in full
