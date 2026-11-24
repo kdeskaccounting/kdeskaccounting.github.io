@@ -628,6 +628,13 @@ func cmdRecord(_ a: Args) {
     default: fail("--codec must be hevc or prores")
     }
 
+    // A bare CLI has no WindowServer connection; ScreenCaptureKit's CG calls then abort with
+    // "Assertion failed: (did_initialize), function CGS_REQUIRE_INIT". Creating the shared
+    // NSApplication opens that connection; .prohibited keeps kdrec out of the Dock and from
+    // ever taking focus from Excel. The run loop stays dispatchMain(); NSApp is never run.
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.prohibited)
+
     SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: true) { content, error in
         guard let content = content else {
             fail("no shareable content (Screen Recording granted?): \(error?.localizedDescription ?? "unknown")", code: 3)

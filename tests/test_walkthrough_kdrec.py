@@ -188,6 +188,7 @@ def test_record_two_seconds_of_textedit_window(tmp_path):
         assert start["started_host_time"] > 0 and "first_pts" in start
         time.sleep(2.0)
         stop = rec.stop()
+        print("\nkdrec start:", json.dumps(start), "\nkdrec stop:", json.dumps(stop))
         assert stop["frames"] > 0
         assert stop["dropped"] == 0, stop
         assert stop["max_shift_slots"] <= 1, stop   # frame<->time mapping holds to 1 slot
