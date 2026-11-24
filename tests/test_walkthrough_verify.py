@@ -35,7 +35,7 @@ def _mask_out_rect(mask=MASK):
             int(y0 + (r[1] + r[3]) * s))
 
 
-TALL = {"rect": [0, 0, 480, 30], "fill": [40, 40, 40], "window": list(WIN)}
+WIDE_MASK = {"rect": [400, 0, 80, 12], "fill": [40, 40, 40], "window": list(WIN)}
 
 
 def _make_video(path, audio, unmasked_frames=(), mask=MASK, lead=0, nframes=FRAMES,
@@ -56,9 +56,13 @@ def _make_video(path, audio, unmasked_frames=(), mask=MASK, lead=0, nframes=FRAM
         f[:] = FRAME_BG
         if i >= lead:
             f[ry0:ry1, rx0:rx1] = mask["fill"]
-            if corner_px:
-                f[ry0:ry0 + corner_px, rx1 - corner_px:rx1] = rng.integers(
-                    0, 256, (corner_px, corner_px, 3), "uint8")
+            if corner_px:                   # backdrop noise outside the rounded corner arc
+                r = corner_px
+                x0f, y0f, x1f, _ = camera.window_box(camera.at(KEYS, 0.0), *WIN)
+                ys, xs = np.mgrid[ry0:ry0 + r, rx1 - r:rx1 + 1]
+                out = np.hypot(xs + .5 - (x1f - r), ys + .5 - (y0f + r)) > r
+                blk = f[ry0:ry0 + r, rx1 - r:rx1 + 1]
+                blk[out] = rng.integers(0, 256, (int(out.sum()), 3), "uint8")
         if i in unmasked_frames:
             f[ry0:ry1, rx0:rx1] = rng.integers(0, 256, (ry1 - ry0, rx1 - rx0, 3), "uint8")
         p.stdin.write(f.tobytes())
@@ -134,8 +138,8 @@ def test_unknown_number_in_caption_fails(clean):
 
 def test_rounded_corner_backdrop_is_not_a_mask_failure(tmp_path, audio):
     out = tmp_path / "corner.mp4"
-    _make_video(out, audio, mask=TALL, corner_px=16)
-    res = _run(out, mask=TALL)
+    _make_video(out, audio, mask=WIDE_MASK, corner_px=16)
+    res = _run(out, mask=WIDE_MASK)
     assert not [f for f in res["failures"] if f.startswith("mask")]
 
 
@@ -150,6 +154,35 @@ def test_title_crossfade_frames_are_skipped(tmp_path, audio):
     _make_video(out2, audio, unmasked_frames=(lead + 14,), lead=lead, nframes=20)
     res = _run(out2, offset=0.5)
     assert any(f.startswith("mask") and "29" in f for f in res["failures"])
+
+
+def test_bright_element_in_top_right_band_is_flagged(tmp_path, audio):
+    """Outside the corner disc, the title bar's right end is scanned (Share/avatar)."""
+    np = pytest.importorskip("numpy")
+    out = tmp_path / "band.mp4"
+    _make_video(out, audio, mask=WIDE_MASK)
+    # re-encode frame 2 with a bright block ~60 px left of the corner, in the top 14 px
+    x0, y0, x1, _ = camera.window_box(camera.at(KEYS, 0.0), *WIN)
+    raw = tmp_path / "band.mp4"
+    bad = tmp_path / "band2.mp4"
+    w, h = camera.FRAME_W, camera.FRAME_H
+    rx0, ry0, rx1, ry1 = _mask_out_rect(WIDE_MASK)
+    p = subprocess.Popen(
+        ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
+         "-r", "30", "-i", "-", "-i", str(audio), "-c:v", "libx264", "-crf", "12",
+         "-pix_fmt", "yuv420p", "-c:a", "aac", str(bad)], stdin=subprocess.PIPE)
+    for i in range(FRAMES):
+        f = np.zeros((h, w, 3), "uint8")
+        f[:] = FRAME_BG
+        f[ry0:ry1, rx0:rx1] = WIDE_MASK["fill"]
+        if i == 2:
+            f[ry0 + 3:ry0 + 17, rx1 - 120:rx1 - 60] = 255
+        p.stdin.write(f.tobytes())
+    p.stdin.close()
+    assert p.wait() == 0
+    res = _run(bad, mask=WIDE_MASK)
+    msg = [f for f in res["failures"] if f.startswith("mask")]
+    assert msg and "2" in msg[0]
 
 
 def _spec_with(narration="", caption="", product="ASC 842 Lease Accounting Workbook"):
@@ -214,3 +247,26 @@ def test_cli_exit_codes(tmp_path, monkeypatch, audio, clean):
     assert bw.verify_stage("spec.yaml", mask_path=mask) == 0
     spec["beats"][0]["caption"] = {"text": "Rate is 7.77"}
     assert bw.verify_stage("spec.yaml", mask_path=mask) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "That is 842 dollars",                 # product digits are not a free-standing value
+    "Between 2024-2025 it grew",           # a year range is not a citation
+    "On 2026-11-23 we shipped",
+    "The 340-40 amount",                   # bare NNN-NN without a standard word
+])
+def test_citation_pattern_not_too_loose(text):
+    assert verify.check_numbers(_spec_with(narration=text), {"b": {"A!B1": 1}})
+
+
+def test_scaled_number_needs_scaled_value():
+    # a cell holding 99 must not vouch for "99 million"
+    assert verify.check_numbers(_spec_with(narration="About 99 million"), {"b": {"A!B1": 99}})
+    assert verify.check_numbers(_spec_with(narration="About 99 million"),
+                                {"b": {"A!B1": 99_000_000}}) == []
+
+
+def test_product_name_and_citations_still_pass():
+    assert verify.check_numbers(
+        _spec_with(narration="The ASC 842 Lease Accounting Workbook cites paragraph 842-20-55-11 "
+                             "and Subtopic 340-40"), {}) == []

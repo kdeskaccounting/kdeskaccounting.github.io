@@ -111,12 +111,38 @@ def mask_rect_out(mask, cam, win_w, win_h):
     return (x0 + x * sx, y0 + y * sy, x0 + (x + w) * sx, y0 + (y + h) * sy)
 
 
+def corner_exclusion(shape, origin, box, mask_rect_win, win_w, win_h, radius):
+    """Boolean array (True = ignore) over a crop whose top-left output pixel is `origin`:
+    the part of each of the window's rounded corners lying inside the mask rect that shows
+    the backdrop (outside the quarter disc, less an antialias margin). Everything else in
+    the rect stays scanned."""
+    import numpy as np
+    h, w = shape
+    x0, y0, x1, y1 = box
+    mx, my, mw, mh = mask_rect_win
+    ys, xs = np.mgrid[0:h, 0:w]
+    px, py = xs + origin[0] + 0.5, ys + origin[1] + 0.5
+    skip = np.zeros(shape, bool)
+    r = float(radius)
+    for cx_win, cy_win, sx, sy in ((win_w, 0, -1, 1), (0, 0, 1, 1),
+                                   (win_w, win_h, -1, -1), (0, win_h, 1, -1)):
+        if not (mx - 1e-6 <= cx_win <= mx + mw + 1e-6 and my - 1e-6 <= cy_win <= my + mh + 1e-6):
+            continue                           # this window corner is not in the mask rect
+        ox = x1 if sx < 0 else x0
+        oy = y1 if sy < 0 else y0
+        ccx, ccy = ox + sx * r, oy + sy * r    # the corner arc's centre
+        in_square = (np.abs(px - ox) <= r) & (np.abs(py - oy) <= r)
+        outside_disc = np.hypot(px - ccx, py - ccy) > r - MASK_INSET_PX
+        skip |= in_square & outside_disc
+    return skip
+
+
 def scan_mask(out_mp4, keys, mask, offset, win_w, win_h, var_max=MASK_VAR_MAX):
     """Body frames whose account rect is not a flat fill. Skipped: the title/end card
     frames, the title crossfade (the first XFADE_S of the body when there is a title card)
-    and anything past the keys' end (the end-card blend). The rect's edges that coincide
-    with the window's own edges are inset by the compositor's rounded-corner radius (scaled
-    by the camera) so the backdrop showing in the corner is not read as unmasked."""
+    and anything past the keys' end (the end-card blend). Inside the rect only the window's
+    rounded-corner backdrop pixels (plus a MASK_INSET_PX antialias margin) are ignored; the
+    rect's whole strip, including the title bar's right end, is scanned."""
     import numpy as np
     from . import compose
     w, h, _ = _probe(out_mp4)
@@ -125,26 +151,25 @@ def scan_mask(out_mp4, keys, mask, offset, win_w, win_h, var_max=MASK_VAR_MAX):
     size, bad, n = w * h * 3, [], 0
     end_t = keys[-1][0]
     n_x = camera.frame_count(compose.XFADE_S, FPS) if offset > 0 else 0
-    mx, my, mw, mh = (float(v) for v in mask["rect"])
-    at_right, at_top = mx + mw >= win_w - 1e-6, my <= 1e-6
-    at_left, at_bottom = mx <= 1e-6, my + mh >= win_h - 1e-6
+    rect = tuple(float(v) for v in mask["rect"])
     while True:
         buf = p.stdout.read(size)
         if len(buf) < size:
             break
         k = int(round(n - offset * FPS))          # body frame index
-        if 0 <= k and k >= n_x and k / FPS < end_t - 1e-6:
+        if k >= 0 and k >= n_x and k / FPS < end_t - 1e-6:
             cam = camera.at(keys, k / FPS)
             x0, y0, x1, y1 = mask_rect_out(mask, cam, win_w, win_h)
-            corner = compose.CORNER_OUT_PX * cam[0] + MASK_INSET_PX
             pad = MASK_INSET_PX
-            xa = max(0, int(math.ceil(x0 + (corner if at_left else pad))))
-            ya = max(0, int(math.ceil(y0 + (corner if at_top else pad))))
-            xb = min(w, int(x1 - (corner if at_right else pad)))
-            yb = min(h, int(y1 - (corner if at_bottom else pad)))
+            xa, ya = max(0, int(math.ceil(x0 + pad))), max(0, int(math.ceil(y0 + pad)))
+            xb, yb = min(w, int(x1 - pad)), min(h, int(y1 - pad))
             if xb > xa and yb > ya:
                 crop = np.frombuffer(buf, np.uint8).reshape(h, w, 3)[ya:yb, xa:xb].astype(float)
-                if crop.reshape(-1, 3).var(axis=0).max() > var_max:
+                skip = corner_exclusion(crop.shape[:2], (xa, ya),
+                                        camera.window_box(cam, win_w, win_h), rect,
+                                        win_w, win_h, compose.CORNER_OUT_PX * cam[0])
+                pix = crop[~skip]
+                if pix.size and pix.var(axis=0).max() > var_max:
                     bad.append(n)
         n += 1
     p.stdout.close()
@@ -198,8 +223,14 @@ def check_loudness(path):
 # ---- numbers ----------------------------------------------------------------------------------
 
 _REF = re.compile(r"\b(?:[A-Za-z_ ]+!)?\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?\b")
-# A citation, not a value: "ASC 842", "ASC 842-20-55-11", "ASU 2016-02", or a bare 340-40.
-_CITE = re.compile(r"\b(?:ASC|ASU|IFRS|IAS|FAS)\s*\d[\d\-.]*|\b\d{3,4}(?:-\d+)+\b")
+# A citation, not a value: a prefixed one ("ASC 842", "ASU 2016-02", "Subtopic 340-40",
+# "paragraph 842-20-55-11"), the paragraph shape NNN-NN-NN-N, or a bare NNN-NN followed by a
+# standard word ("340-40 guidance"). "2024-2025" and "2026-11-23" are none of these.
+_CITE = re.compile(
+    r"\b(?:ASC|ASU|IFRS|IAS|FAS|Topic|Subtopic|paragraphs?|sections?)\s*\d[\d\-.]*"
+    r"|\b\d{3}-\d{2}-\d{2}-\d{1,2}\b"
+    r"|\b\d{3}-\d{2}\b(?=\s+(?:standard|guidance|subtopic|topic|rules?|requirements?)\b)",
+    re.I)
 _NUM = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)(%?)(?:\s*(thousand|million|billion)\b|([kKmMbB])\b)?")
 _MAG = {"thousand": 1e3, "million": 1e6, "billion": 1e9,
         "k": 1e3, "m": 1e6, "b": 1e9}
@@ -240,28 +271,30 @@ def _known(*sources):
 
 def _tokens(text):
     """[(token text, candidate values)] for the digit tokens in `text`, citations and cell
-    refs removed; "12.5 million" -> 12,500,000 (and the bare 12.5 as a fallback)."""
+    refs removed; "12.5 million" -> 12,500,000 only (the bare 12.5 does not count)."""
     out = []
     for m in _NUM.finditer(_CITE.sub(" ", _REF.sub(" ", text or ""))):
         f = _as_float(m.group(1).rstrip(","))
         if f is None:
             continue
         word = (m.group(3) or m.group(4) or "").lower()
-        cands = [f * _MAG[word], f] if word else [f]
+        cands = [f * _MAG[word]] if word else [f]
         out.append((m.group(0).strip(), cands))
     return out
 
 
 def check_numbers(spec, frozen, readback=None):
     known = _known(frozen, readback)
-    # digits in the product / workbook name are part of the product, not a claimed value
-    for key in ("product", "workbook_name"):
-        known += [float(x) for x in re.findall(r"\d+", str(spec.get(key) or ""))]
+    names = sorted({n for n in (spec.get("product"),
+                                re.sub(r"\.xlsx?$", "", str(spec.get("workbook_name") or ""))) if n},
+                   key=len, reverse=True)
     fails = []
     for beat in spec.get("beats", []):
         texts = [("narration", beat.get("narration")),
                  ("caption", (beat.get("caption") or {}).get("text"))]
         for kind, text in texts:
+            for name in names:                 # the product's own name is not a value
+                text = re.sub(re.escape(name), " ", text or "", flags=re.I)
             for tok, cands in _tokens(text):
                 if not any(math.isclose(c, k, rel_tol=1e-9, abs_tol=1e-9)
                            for c in cands for k in known):
