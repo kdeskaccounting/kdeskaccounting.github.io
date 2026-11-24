@@ -285,6 +285,38 @@ def gumroad_price(permalink, fetch=None, token=None):
     raise PriceError(f"no Gumroad product with permalink {permalink!r}")
 
 
+GUMROAD_PAGE = "https://kdeskaccounting.gumroad.com/l/{}"
+
+
+def _get_text(url):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.read().decode("utf-8", "replace")
+    except Exception as e:
+        raise PriceError(f"Gumroad page request failed: {type(e).__name__}") from None
+
+
+def page_price(permalink, get=None):
+    """The live price from the product's public Gumroad page (its product:price:amount meta),
+    formatted like the API ("$249", "$12.50")."""
+    html = (get or _get_text)(GUMROAD_PAGE.format(permalink))
+    m = re.search(r'product:price:amount"\s+content="([0-9.]+)"', html)
+    if not m:
+        raise PriceError(f"no price on the Gumroad page for {permalink!r}")
+    amount = float(m.group(1))
+    return f"${amount:,.0f}" if amount == int(amount) else f"${amount:,.2f}"
+
+
+def live_price(permalink):
+    """API first; the public product page if the API can't find the product."""
+    try:
+        return gumroad_price(permalink)
+    except PriceError:
+        return page_price(permalink)
+
+
 def _read_events(path):
     with open(path, encoding="utf-8") as f:
         return [json.loads(line) for line in f if line.strip()]
@@ -354,7 +386,7 @@ def compose_stage(spec_path, out_root=None, fetch_price=None, mask_path=None, ca
     price = None
     if cards_on:
         try:
-            price = (fetch_price or gumroad_price)(spec["end_card"]["price_from_gumroad"])
+            price = (fetch_price or live_price)(spec["end_card"]["price_from_gumroad"])
         except (PriceError, KeyError) as e:
             print(f"refusing: no live price for the end card ({e})", file=sys.stderr)
             return 2
@@ -479,7 +511,7 @@ def proof_stage(spec_path=None, price=None, compose_only=False, out_root=None,
     spec = _proof_spec(spec_path)
     if not price:
         try:
-            price = (fetch_price or gumroad_price)(spec["end_card"]["price_from_gumroad"])
+            price = (fetch_price or live_price)(spec["end_card"]["price_from_gumroad"])
         except PriceError as e:
             print(f"refusing: no live price for the end card ({e}); pass --price to "
                   "override for the proof only", file=sys.stderr)

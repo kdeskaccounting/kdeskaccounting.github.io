@@ -448,3 +448,12 @@ def test_start_sheet_prefers_camera_focus_then_tab():
     assert bw.start_sheet({"beats": [{"camera": {"focus": "window"},
                                       "actions": [{"do": "tab", "sheet": "Setup"}]}]}) == "Setup"
     assert bw.start_sheet({"beats": [{"camera": {"focus": "window"}}]}) is None
+
+
+def test_page_price_reads_public_product_meta():
+    import build_walkthrough as bw
+    html = '<meta property="product:price:amount" content="249.0">'
+    assert bw.page_price("phxigq", get=lambda url: html) == "$249"
+    assert bw.page_price("x", get=lambda url: html.replace("249.0", "12.5")) == "$12.50"
+    with pytest.raises(bw.PriceError):
+        bw.page_price("x", get=lambda url: "<html></html>")
