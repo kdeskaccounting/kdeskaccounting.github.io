@@ -887,3 +887,17 @@ def test_open_copy_strips_quarantine(tmp_path, monkeypatch):
     finally:
         os.unlink(copy)
         os.rmdir(os.path.dirname(copy))
+
+
+def test_plain_uncoloured_tabs_segment_by_divider_lines():
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    import pathlib
+    png = pathlib.Path(__file__).parent / "fixtures" / "excel-tab-strip-plain.png"
+    sheets = ["README & Setup", "Close Calendar", "Reconciliations", "JE Tracker", "Sign-Off"]
+    tabs = excel.tabs_from_frame(str(png), {"x": 36, "y": 33, "w": 1440, "h": 860}, 2.0, sheets)
+    xs = [round(tabs[s][0] - 36) for s in sheets]        # left edges in window points
+    widths = [round(tabs[s][2]) for s in sheets]
+    # README 61-196, Close Calendar 196-318, Reconciliations 318-440, JE 440-533, Sign-Off 533-615
+    assert xs == [60, 196, 318, 440, 533]
+    assert all(w >= 40 for w in widths)

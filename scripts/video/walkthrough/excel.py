@@ -591,10 +591,66 @@ def find_tab_blocks(img, scale, band_pt=TAB_BAND_PT):
     return [(a, ys[0], b, ys[-1] + 1) for a, b in tabs]
 
 
+TAB_DIVIDER_MAX_PT = 3   # a divider between plain (uncoloured) tabs is a thin vertical line
+TAB_DIVIDER_FRAC = 0.85  # ...that is non-background in nearly every row of the strip
+TAB_PLAIN_MIN_W_PT = 35  # a plain tab holds a sheet name; status-bar icon gaps are narrower
+
+
+def find_plain_tab_blocks(img, scale, n, band_pt=TAB_BAND_PT):
+    """Fallback for workbooks whose tabs are NOT colour-coded: inactive tabs share the strip's
+    background and are separated only by thin divider lines; the active tab is a lighter block.
+    The strip is the lowest block (>= TAB_MIN_H_PT tall) of neutral-grey rows above the status
+    bar; inside its middle rows, dividers are thin full-height non-background columns and the
+    active tab is a wide one. Tabs are the first `n` intervals between consecutive boundaries
+    (left scroll arrows sit before the first divider; "+" comes after the last tab)."""
+    import numpy as np
+    arr = _rgb_array(img).astype("int16")
+    s = float(scale)
+    top = max(0, arr.shape[0] - int(round(band_pt * s)))
+    rows = []
+    for y in range(top, arr.shape[0]):
+        mode, frac = _row_mode(arr[y])
+        neutral = int(mode.max()) - int(mode.min()) <= 4 and 200 <= int(mode.mean()) <= 248
+        if neutral and frac < 0.85:
+            rows.append((y, tuple(int(v) for v in mode)))
+    blocks = []
+    for y, mode in rows:
+        if blocks and y - blocks[-1][-1][0] <= 2:
+            blocks[-1].append((y, mode))
+        else:
+            blocks.append([(y, mode)])
+    tall = [b for b in blocks if b[-1][0] - b[0][0] + 1 >= TAB_MIN_H_PT * s]
+    for block in reversed(tall):            # lowest first
+        ys = [y for y, _ in block]
+        mode = np.array(max(set(m for _, m in block), key=[m for _, m in block].count))
+        cut = max(1, len(ys) // 6)
+        y0, y1 = ys[cut], ys[-cut - 1] + 1
+        strip = arr[y0:y1]
+        dark = (np.abs(strip - mode).max(axis=2) > TAB_BG_TOL).mean(axis=0) >= TAB_DIVIDER_FRAC
+        cols = _runs(dark, 1)
+        points, thin = [], 0
+        for a, b in cols:
+            if b - a <= TAB_DIVIDER_MAX_PT * s:
+                points.append((a + b) // 2)
+                thin += 1
+            elif b - a >= TAB_MIN_W_PT * s:
+                points += [a, b]
+        if thin < max(2, n - 2):            # a tab strip has a divider between most tabs
+            continue
+        points = sorted(set(points))
+        ivals = [(a, b) for a, b in zip(points, points[1:]) if b - a >= TAB_PLAIN_MIN_W_PT * s]
+        if len(ivals) >= n:
+            return [(a, ys[0], b, ys[-1] + 1) for a, b in ivals[:n]]
+    return []
+
+
 def tabs_from_frame(img, frame, scale, sheets):
     """{sheet: (x, y, w, h) global points}: tab blocks mapped in order onto `sheets` (the
-    visible sheets in tab order). Refuses unless there is exactly one block per sheet."""
+    visible sheets in tab order). Refuses unless there is exactly one block per sheet.
+    Colour-coded tabs are segmented by colour; plain tabs fall back to divider lines."""
     blocks = find_tab_blocks(img, scale)
+    if not blocks:                          # no colour-coded tabs at all: plain strip
+        blocks = find_plain_tab_blocks(img, scale, len(sheets))
     if len(blocks) != len(sheets):
         raise CalibrationError(
             f"found {len(blocks)} sheet tab(s) in the tab strip but the workbook has "
