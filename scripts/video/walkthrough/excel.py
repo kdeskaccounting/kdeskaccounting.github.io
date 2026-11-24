@@ -186,7 +186,11 @@ def script_visible_sheets(name):
     """Names of the workbook's visible worksheets, in tab order, one per line."""
     return _tell(f"set wb to {_wb(name)}",
                  'set out to ""',
-                 "repeat with ws in (worksheets of wb)",
+                 # Excel answers a for-each repeat over (worksheets of wb) with a -50
+                 # Parameter error: iterate by index (verified live 2026-11-23).
+                 "set n to count of worksheets of wb",
+                 "repeat with i from 1 to n",
+                 "    set ws to worksheet i of wb",
                  "    if visible of ws is sheet visible then set out to out & name of ws & linefeed",
                  "end repeat",
                  "return out")
@@ -297,7 +301,9 @@ def script_pin(name, x, y, width, height, zoom):
         "set display status bar to true",
         f"set wb to {_wb(name)}",
         "set first_sheet to active sheet",
-        "repeat with ws in (worksheets of wb)",
+        "set n to count of worksheets of wb",                # index loop: a for-each
+        "repeat with i from 1 to n",                         # over the collection is -50
+        "    set ws to worksheet i of wb",
         "    if visible of ws is sheet visible then",      # hidden sheets can't be activated
         "        activate object ws",
         f"        set zoom of active window to {zoom}",

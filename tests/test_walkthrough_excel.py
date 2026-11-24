@@ -301,13 +301,23 @@ def test_geometry_from_numbers():
 def test_script_visible_sheets_skips_hidden():
     s = excel.script_visible_sheets("Book.xlsx")
     assert "if visible of ws is sheet visible then" in s
+    assert "repeat with i from 1 to n" in s and "set ws to worksheet i of wb" in s
+
+
+@pytest.mark.parametrize("build", [
+    lambda: excel.script_pin("Book.xlsx", 36, 60, 1440, 900, 125),
+    lambda: excel.script_visible_sheets("Book.xlsx"),
+])
+def test_no_repeat_over_excel_collection(build):
+    # Excel answers `repeat with x in (<collection>)` with Parameter error -50 (live run)
+    assert not re.search(r"repeat with \w+ in", build())
 
 
 def test_script_pin_sets_bounds_zoom_every_sheet_and_formula_bar():
     s = excel.script_pin("Book.xlsx", 36, 60, 1440, 900, 125)
     assert "set bounds of active window to {36, 60, 1476, 960}" in s
     assert "set left position of active window to 36" in s       # fallback if bounds fails
-    assert "repeat with ws in (worksheets of wb)" in s
+    assert "repeat with i from 1 to n" in s and "set ws to worksheet i of wb" in s
     # hidden sheets (e.g. _Lists) cannot be activated: the activate sits inside the check
     i_if = s.index("if visible of ws is sheet visible then")
     i_act = s.index("activate object ws")
