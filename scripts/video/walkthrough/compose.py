@@ -54,7 +54,7 @@ SHADOW_DOWNSAMPLE = 4          # the shadow is a blur: computed and transformed 
 # mip_weight(), so a zoom move never pops in sharpness. The band sits between the wide
 # shot (~0.5) and the default zoom (1.6 x wide, ~0.8), so holds render once.
 MIP_LO, MIP_HI = 0.55, 0.75
-BUBBLE_D_FRAC = 0.09           # spec: "roughly 9% of frame height"
+BUBBLE_D_FRAC = 0.18           # Stephen G1 (2026-11-24): twice the 9% spec diameter
 BUBBLE_RING_PX = 4
 BUBBLE_MARGIN_PX = 44
 BUBBLE_SHADOW_BLUR_PX = 10
