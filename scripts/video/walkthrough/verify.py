@@ -284,7 +284,8 @@ def _tokens(text):
 
 
 def check_numbers(spec, frozen, readback=None):
-    known = _known(frozen, readback)
+    from . import spec as spec_mod
+    known = _known(spec_mod.frozen_values(frozen), readback)   # values only, never metadata
     names = sorted({n for n in (spec.get("product"),
                                 re.sub(r"\.xlsx?$", "", str(spec.get("workbook_name") or ""))) if n},
                    key=len, reverse=True)

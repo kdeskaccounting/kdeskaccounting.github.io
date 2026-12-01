@@ -78,3 +78,11 @@ def test_review_doc_cli_writes_review_md(tmp_path):
     text = (tmp_path / "review.md").read_text(encoding="utf-8")
     assert "ASC 842 Lease Accounting Workbook" in text
     assert '[on "change": type 5.25 + Enter]' in text
+
+
+def test_review_doc_reads_format_2_frozen():
+    from walkthrough import spec as spec_mod
+    doc = spec_mod.frozen_doc(SPEC, {"setup-rate": {"Setup!C11": 0.0526}}, {"Setup!C11": 0.0526})
+    out = R.render(SPEC, doc)
+    assert "DIFFERS" in out and "0.0526" in out
+    assert "1 values frozen" in out or "1 value" in out

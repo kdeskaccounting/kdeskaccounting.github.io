@@ -141,7 +141,10 @@ def _number_lines(beat, frozen):
 
 def render(spec, frozen):
     """Markdown for Stephen. `frozen` is frozen.json's {beat_id: {ref: value}}, or None
-    before rehearsal."""
+    before rehearsal. A format-2 frozen.json (with source_md5/beats_sha256) is accepted too."""
+    from . import spec as spec_mod
+    if frozen is not None:
+        frozen = spec_mod.frozen_values(frozen)
     beats = spec["beats"]
     words = sum(len(_WORD.findall(b["narration"])) for b in beats)
     total = sum(beat_seconds(b) for b in beats)

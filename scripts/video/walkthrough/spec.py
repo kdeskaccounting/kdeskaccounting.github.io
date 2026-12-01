@@ -161,3 +161,51 @@ def refs_in(spec):
 def expects(spec):
     """{beat_id: {ref: expected}} for the beats that carry `expect:`, in spec order."""
     return {b["id"]: dict(b["expect"]) for b in spec["beats"] if b.get("expect")}
+
+
+# ---- frozen.json (final review, Important 2) -----------------------------------------------
+# rehearse writes {"format": 2, "source_md5", "beats_sha256", "beats": {beat: {ref: value}},
+# "final": {ref: value}}. The md5 and hash tie the frozen numbers to the workbook and the
+# script they were read from, so `record` refuses a freeze made before either changed.
+# "final" is every expect ref read once more after the last action: `record` reads the same
+# refs back before closing and aborts the take on any difference.
+
+FROZEN_FORMAT = 2
+
+
+def beats_hash(spec):
+    """sha256 over each beat's id, narration, actions and expect (camera and captions are
+    presentation only and do not invalidate a freeze)."""
+    import hashlib
+    import json
+    beats = [{"id": b.get("id"), "narration": b.get("narration"),
+              "actions": b.get("actions") or [], "expect": b.get("expect") or {}}
+             for b in spec.get("beats") or []]
+    blob = json.dumps(beats, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def final_refs(spec):
+    """Every `expect:` ref, unique, in spec order."""
+    refs = []
+    for b in spec.get("beats") or []:
+        refs += list((b.get("expect") or {}).keys())
+    return list(dict.fromkeys(refs))
+
+
+def frozen_doc(spec, values, final):
+    return {"format": FROZEN_FORMAT, "source_md5": spec.get("source_md5"),
+            "beats_sha256": beats_hash(spec), "beats": values, "final": final}
+
+
+def is_current_frozen(data):
+    return isinstance(data, dict) and data.get("format") == FROZEN_FORMAT
+
+
+def frozen_values(data):
+    """{beat_id: {ref: value}} from a frozen.json of either format (the pre-format-2 file
+    was that mapping itself). Readers that only display or cross-check numbers use this;
+    `record` refuses anything but the current format."""
+    if is_current_frozen(data):
+        return data.get("beats") or {}
+    return data or {}

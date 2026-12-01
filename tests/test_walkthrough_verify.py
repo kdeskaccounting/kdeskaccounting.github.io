@@ -270,3 +270,13 @@ def test_product_name_and_citations_still_pass():
     assert verify.check_numbers(
         _spec_with(narration="The ASC 842 Lease Accounting Workbook cites paragraph 842-20-55-11 "
                              "and Subtopic 340-40"), {}) == []
+
+
+def test_check_numbers_reads_format_2_frozen_and_ignores_its_metadata():
+    from walkthrough import spec as spec_mod
+    spec = _spec_with(narration="Rate is 2 percent")
+    doc = spec_mod.frozen_doc(spec, {"b": {"A!B1": 12500000}}, {"A!B1": 12500000})
+    # "format": 2 must not count as a workbook value
+    assert verify.check_numbers(spec, doc)
+    ok = _spec_with(narration="About 12.5 million")
+    assert verify.check_numbers(ok, spec_mod.frozen_doc(ok, {"b": {"A!B1": 12500000}}, {})) == []
