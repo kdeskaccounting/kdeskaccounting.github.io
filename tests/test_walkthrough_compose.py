@@ -455,6 +455,8 @@ def test_page_price_reads_public_product_meta():
     html = '<meta property="product:price:amount" content="249.0">'
     assert bw.page_price("phxigq", get=lambda url: html) == "$249"
     assert bw.page_price("x", get=lambda url: html.replace("249.0", "12.5")) == "$12.50"
+    assert bw.page_price("x", get=lambda url: html.replace("249.0", "0")) == "Free"
+    assert bw.page_price("x", get=lambda url: html.replace("249.0", "0.0")) == "Free"
     with pytest.raises(bw.PriceError):
         bw.page_price("x", get=lambda url: "<html></html>")
 
@@ -465,3 +467,43 @@ def test_audio_graph_ends_in_an_oversampled_true_peak_limiter():
     assert g.endswith("aresample=192000,alimiter=limit=0.75:attack=1:release=50:level=0,"
                       "aresample=48000[aout]")
     assert g.count("[aout]") == 1
+
+
+# ---- final review, Important 4: one price formatter, never Gumroad's raw "$0+" ---------------
+
+@pytest.mark.parametrize("raw,want", [("$0+", "Free"), ("$0", "Free"), ("$49", "$49"),
+                                      ("$49+", "$49"), ("$1,997", "$1,997"), ("$12.50", "$12.50"),
+                                      ("0", "Free"), ("0.0", "Free"), ("249.0", "$249"),
+                                      (0, "Free"), (49.0, "$49"), ("$0.00+", "Free")])
+def test_format_price(raw, want):
+    import build_walkthrough as bw
+    assert bw.format_price(raw) == want
+
+
+@pytest.mark.parametrize("raw", ["", "free", "EUR 49", "$-5", None, "$49++"])
+def test_format_price_refuses_unknown_shapes(raw):
+    import build_walkthrough as bw
+    with pytest.raises(bw.PriceError):
+        bw.format_price(raw)
+
+
+def test_gumroad_price_normalises_formatted_price():
+    import build_walkthrough as bw
+
+    def fetch(url, params):
+        return {"products": [
+            {"id": "a", "custom_permalink": "free-one", "price": 0, "formatted_price": "$0+"},
+            {"id": "b", "custom_permalink": "pwyw", "price": 4900, "formatted_price": "$49+"},
+            {"id": "c", "custom_permalink": "nofmt", "price": 0}]}
+    assert bw.gumroad_price("free-one", fetch=fetch, token="t") == "Free"
+    assert bw.gumroad_price("pwyw", fetch=fetch, token="t") == "$49"
+    assert bw.gumroad_price("nofmt", fetch=fetch, token="t") == "Free"
+
+
+def test_api_and_page_agree_on_the_same_listing():
+    import build_walkthrough as bw
+    page = '<meta property="product:price:amount" content="{}">'
+    for fmt, amount in (("$0+", "0.0"), ("$49+", "49.0"), ("$249", "249.0")):
+        api = bw.gumroad_price("p", token="t", fetch=lambda u, p, f=fmt: {"products": [
+            {"id": "x", "custom_permalink": "p", "price": 1, "formatted_price": f}]})
+        assert api == bw.page_price("p", get=lambda url, a=amount: page.format(a))

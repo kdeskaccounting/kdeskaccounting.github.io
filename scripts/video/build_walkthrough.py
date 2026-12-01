@@ -268,9 +268,31 @@ def _get_json(url, params):
         raise PriceError(f"Gumroad request failed: {type(e).__name__}") from None
 
 
+_PRICE_SHAPE = re.compile(r"\$?\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*\+?")
+
+
+def format_price(raw):
+    """The one end-card price format, for the API's formatted_price ("$249", "$0+", "$49+"),
+    its cents (passed as dollars) and the public page's meta amount ("249.0", "0").
+    A zero price, pay-what-you-want or not, is "Free" (Gumroad's "$0+" is never shown). A
+    non-zero pay-what-you-want minimum drops the "+": the page meta cannot say whether a
+    listing is pay-what-you-want, so both sources show the minimum the same way. Anything
+    else (another currency, text) refuses rather than print something unchecked."""
+    if isinstance(raw, bool) or raw is None:
+        raise PriceError(f"unrecognised price {raw!r}")
+    m = _PRICE_SHAPE.fullmatch(str(raw).strip())
+    if not m:
+        raise PriceError(f"unrecognised price {raw!r}")
+    amount = float(m.group(1).replace(",", ""))
+    if amount == 0:
+        return "Free"
+    return f"${amount:,.0f}" if amount == int(amount) else f"${amount:,.2f}"
+
+
 def gumroad_price(permalink, fetch=None, token=None):
-    """The live price of the Gumroad product whose permalink (or id) is `permalink`, as
-    Gumroad formats it (e.g. "$249"). Prices are never stored in the spec."""
+    """The live price of the Gumroad product whose permalink (or id) is `permalink`, through
+    format_price ("$249", or "Free" for a $0 / "$0+" listing). Prices are never stored in
+    the spec."""
     token = token or _gumroad_token()
     if not token:
         raise PriceError("GUMROAD_ACCESS_TOKEN not set (env or ~/kdeskaccountingtemplates/.env)")
@@ -279,9 +301,8 @@ def gumroad_price(permalink, fetch=None, token=None):
         short = str(p.get("short_url") or "").rstrip("/")
         if permalink in (p.get("custom_permalink"), p.get("id")) or short.endswith("/" + permalink):
             if p.get("formatted_price"):
-                return str(p["formatted_price"])
-            cents = int(p["price"])
-            return f"${cents // 100:,}" if cents % 100 == 0 else f"${cents / 100:,.2f}"
+                return format_price(p["formatted_price"])
+            return format_price(int(p["price"]) / 100)
     raise PriceError(f"no Gumroad product with permalink {permalink!r}")
 
 
@@ -300,13 +321,12 @@ def _get_text(url):
 
 def page_price(permalink, get=None):
     """The live price from the product's public Gumroad page (its product:price:amount meta),
-    formatted like the API ("$249", "$12.50")."""
+    through the same format_price as the API ("$249", "$12.50", "Free")."""
     html = (get or _get_text)(GUMROAD_PAGE.format(permalink))
     m = re.search(r'product:price:amount"\s+content="([0-9.]+)"', html)
     if not m:
         raise PriceError(f"no price on the Gumroad page for {permalink!r}")
-    amount = float(m.group(1))
-    return f"${amount:,.0f}" if amount == int(amount) else f"${amount:,.2f}"
+    return format_price(m.group(1))
 
 
 def live_price(permalink):
