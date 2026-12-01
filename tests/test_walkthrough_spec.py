@@ -62,6 +62,7 @@ def test_dropdown_combo_refused(tmp_path):
 
 
 @pytest.mark.parametrize("text", ["It costs $249 today.", "Just 249 dollars.", "Only $ 49.",
+                                  "It is $67.", "Just 67 dollars.",
                                   "A fair price.", "It is priced low."])
 def test_price_in_narration_refused(tmp_path, text):
     d = variant(narration=text)

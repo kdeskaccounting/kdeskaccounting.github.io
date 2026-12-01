@@ -7,8 +7,9 @@ import re
 
 ACTIONS = {"tab", "select", "type", "scroll", "move", "key"}
 EDGES = {"start", "end"}
-# Product price figures (R1) and the words "price"/"priced". Other dollar amounts are allowed.
-_PRICES = r"(?:49|79|97|149|249|599|1,?997)"
+# Product price figures (R1, plus $67 for SaaS Metrics) and the words "price"/"priced". Other
+# dollar amounts are allowed.
+_PRICES = r"(?:49|67|79|97|149|249|599|1,?997)"
 PRICE_RE = re.compile(
     rf"\$\s?{_PRICES}(?:\.00)?\b|\b{_PRICES}(?:\.00)?\s+dollars\b|\bpriced?\b", re.I)
 CPA_RE = re.compile(r"\bCPA\b|audit[- ]ready", re.I)
