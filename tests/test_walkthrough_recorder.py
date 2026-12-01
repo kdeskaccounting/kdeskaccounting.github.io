@@ -280,13 +280,21 @@ def test_record_refuses_without_frozen_values(tmp_path, capsys):
     (audio / "scene_00.words.json").write_text("[]")
     with pytest.raises(bw.RecordRefused, match="frozen.json"):
         bw.record_preflight(spec, root)
-    (root / "frozen.json").write_text(json.dumps({"b1": {"Setup!C11": 0.05}}))
+
+    def freeze(values):
+        final = {"Setup!C11": 0.0525}
+        (root / "frozen.json").write_text(json.dumps(spec_mod.frozen_doc(spec, values, final)))
+
+    freeze({"b1": {"Setup!C11": 0.05}})
     with pytest.raises(bw.RecordRefused, match="beat b1: Setup!C11"):
         bw.record_preflight(spec, root)
-    (root / "frozen.json").write_text(json.dumps({"Setup!C11": 0.0525}))     # old flat shape
+    freeze({"Setup!C11": 0.0525})                                # flat shape inside
     with pytest.raises(bw.RecordRefused, match="beat b1: not in frozen.json"):
         bw.record_preflight(spec, root)
-    (root / "frozen.json").write_text(json.dumps({"b1": {"Setup!C11": 0.0525}}))
+    (root / "frozen.json").write_text(json.dumps({"b1": {"Setup!C11": 0.0525}}))  # old format
+    with pytest.raises(bw.RecordRefused, match="re-run `rehearse`"):
+        bw.record_preflight(spec, root)
+    freeze({"b1": {"Setup!C11": 0.0525}})
     bw.record_preflight(spec, root)                              # all good: no raise
     (audio / "scene_00.wav").unlink()
     with pytest.raises(bw.RecordRefused, match="scene_00.wav"):
@@ -683,11 +691,12 @@ def test_record_preflight_compares_per_beat(tmp_path):
     for i in range(2):
         (audio / f"scene_{i:02d}.wav").write_bytes(b"RIFF")
         (audio / f"scene_{i:02d}.words.json").write_text("[]")
-    (root / "frozen.json").write_text(json.dumps(
-        {"before": {"Setup!C11": 0.05}, "after": {"Setup!C11": 0.0525}}))
+    final = {"Setup!C11": 0.0525}
+    (root / "frozen.json").write_text(json.dumps(spec_mod.frozen_doc(
+        spec, {"before": {"Setup!C11": 0.05}, "after": {"Setup!C11": 0.0525}}, final)))
     bw.record_preflight(spec, root)
-    (root / "frozen.json").write_text(json.dumps(
-        {"before": {"Setup!C11": 0.0525}, "after": {"Setup!C11": 0.0525}}))
+    (root / "frozen.json").write_text(json.dumps(spec_mod.frozen_doc(
+        spec, {"before": {"Setup!C11": 0.0525}, "after": {"Setup!C11": 0.0525}}, final)))
     with pytest.raises(bw.RecordRefused, match=r"beat before: Setup!C11 expect 0\.05"):
         bw.record_preflight(spec, root)
 

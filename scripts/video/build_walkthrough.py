@@ -99,15 +99,37 @@ def _expects(spec):
     return spec_mod.expects(spec)
 
 
+RERUN = "re-run `rehearse` (and re-approve the numbers at G2)"
+
+
 def record_preflight(spec, root):
-    """Refuse a record unless frozen.json holds every expect: value and narration audio
-    (durations.json + each scene's wav and words.json) exists. Returns the audio dir."""
-    from walkthrough import recorder
+    """Refuse a record unless frozen.json is the current format, was frozen from this spec's
+    source_md5 and these beats (narration, actions, expects), holds every expect: value and
+    a final read-back value for every expect ref, and narration audio (durations.json + each
+    scene's wav and words.json) exists. Returns the audio dir."""
+    from walkthrough import recorder, spec as spec_mod
     root = pathlib.Path(root)
     frozen_path = root / "frozen.json"
     if not frozen_path.exists():
         raise RecordRefused(f"{frozen_path} missing: run `rehearse` first (G2 freezes the numbers)")
-    frozen = json.loads(frozen_path.read_text(encoding="utf-8"))
+    doc = json.loads(frozen_path.read_text(encoding="utf-8"))
+    if not spec_mod.is_current_frozen(doc):
+        raise RecordRefused(f"{frozen_path} is an old-format freeze with no source md5 or "
+                            f"script hash, so it cannot be tied to this spec: {RERUN}")
+    if doc.get("source_md5") != spec.get("source_md5"):
+        raise RecordRefused(f"frozen.json was rehearsed against source_md5 "
+                            f"{doc.get('source_md5')!r}, the spec now pins "
+                            f"{spec.get('source_md5')!r}: {RERUN}")
+    if doc.get("beats_sha256") != spec_mod.beats_hash(spec):
+        raise RecordRefused("the spec's beats (narration, actions or expects) changed since "
+                            f"frozen.json was rehearsed: {RERUN}")
+    frozen = spec_mod.frozen_values(doc)
+    final = doc.get("final")
+    if not isinstance(final, dict):
+        raise RecordRefused(f"frozen.json has no final values: {RERUN}")
+    no_final = [ref for ref in spec_mod.final_refs(spec) if ref not in final]
+    if no_final:
+        raise RecordRefused(f"frozen.json has no final value for {', '.join(no_final)}: {RERUN}")
     bad = []
     for beat, exp in _expects(spec).items():
         got = frozen.get(beat)
@@ -176,6 +198,31 @@ def start_sheet(spec):
     return None
 
 
+def _close_quietly(excel):
+    """close_no_save without letting its failure replace the outcome being reported (an
+    abort reason, an exit code, a traceback already in flight). Returns the error or None."""
+    try:
+        excel.close_no_save()
+        return None
+    except Exception as e:
+        print(f"WARNING: closing the temp workbook failed ({type(e).__name__}: {e}); the temp "
+              "copy may still be open in Excel - close it there without saving",
+              file=sys.stderr)
+        return e
+
+
+def read_final(excel, spec):
+    """{ref: value} for every expect ref, read now (after the last action)."""
+    from walkthrough import spec as spec_mod
+    return {ref: excel.value(ref) for ref in spec_mod.final_refs(spec)}
+
+
+def final_mismatches(want, got):
+    from walkthrough import recorder
+    return [f"{ref}: rehearsal froze {want[ref]!r}, the take ended on {got.get(ref)!r}"
+            for ref in want if not recorder.values_match(want[ref], got.get(ref))]
+
+
 def rehearse_stage(spec_path, out_root=None):
     from walkthrough import kdrec, recorder, spec as spec_mod
     spec = spec_mod.load(spec_path)
@@ -189,13 +236,18 @@ def rehearse_stage(spec_path, out_root=None):
         values = recorder.run(spec_mod.actions_in_order(spec), excel=excel, kdrec=kdrec,
                               out_dir=str(root / "rehearse"), rehearse=True, expects=expects,
                               kill_file=str(BUILD / "STOP"))
+        final = read_final(excel, spec)
     except recorder.RunAborted as e:
         print(f"ABORTED: {e.reason}", file=sys.stderr)
+        _close_quietly(excel)
         return 4
-    finally:
-        excel.close_no_save()
-    (root / "frozen.json").write_text(json.dumps(values, indent=2, sort_keys=True) + "\n",
-                                      encoding="utf-8")
+    except BaseException:
+        _close_quietly(excel)
+        raise
+    close_err = _close_quietly(excel)
+    (root / "frozen.json").write_text(
+        json.dumps(spec_mod.frozen_doc(spec, values, final), indent=2, sort_keys=True) + "\n",
+        encoding="utf-8")
     diffs = [f"beat {b}: {ref} spec {want!r} vs read {values.get(b, {}).get(ref)!r}"
              for b, exp in expects.items() for ref, want in exp.items()
              if not recorder.values_match(want, values.get(b, {}).get(ref))]
@@ -203,7 +255,7 @@ def rehearse_stage(spec_path, out_root=None):
     print(f"frozen.json: {n} values in {len(values)} beats -> {root / 'frozen.json'}")
     for d in diffs:
         print(f"DIFFERS {d}")
-    return 1 if diffs else 0
+    return 1 if diffs or close_err else 0
 
 
 def record_stage(spec_path, out_root=None):
@@ -217,23 +269,42 @@ def record_stage(spec_path, out_root=None):
         return 2
     events = timeline.build(spec, str(audio))
     end_t = timeline.beat_bounds(str(audio))[-1][1]
+    want_final = json.loads((root / "frozen.json").read_text(encoding="utf-8"))["final"]
     kdrec.build()
     from walkthrough import excel
+    rec_dir = root / "record"
     with caffeinated():
         try:
             _open_and_pin(spec)
-            res = recorder.run(events, excel=excel, kdrec=kdrec, out_dir=str(root / "record"),
+            res = recorder.run(events, excel=excel, kdrec=kdrec, out_dir=str(rec_dir),
                                kill_file=str(BUILD / "STOP"), refs=spec_mod.refs_in(spec),
                                end_t=end_t)
+            # Capture has stopped: read the final state back before closing (Important 2b).
+            # A typed input that landed in the wrong cell recalculates to numbers nobody
+            # approved; the take is invalid if anything differs from the rehearsal.
+            try:
+                got = read_final(excel, spec)
+            except Exception as e:
+                raise recorder.RunAborted(f"final read-back failed: {type(e).__name__}: {e}")
+            bad = final_mismatches({r: want_final[r] for r in spec_mod.final_refs(spec)}, got)
+            if bad:
+                raise recorder.RunAborted("final values differ from rehearsal: "
+                                          + "; ".join(bad))
         except recorder.RunAborted as e:
+            rec_dir.mkdir(parents=True, exist_ok=True)
+            (rec_dir / "ABORTED").write_text(e.reason + "\n", encoding="utf-8")
             print(f"ABORTED: {e.reason}", file=sys.stderr)
+            _close_quietly(excel)
             return 4
-        finally:
-            excel.close_no_save()
-    print(f"recorded {res['events']} events -> {root / 'record'}; stop: {res['stop']}")
+        except BaseException:
+            _close_quietly(excel)
+            raise
+        close_err = _close_quietly(excel)
+    print(f"recorded {res['events']} events -> {rec_dir}; stop: {res['stop']}; "
+          f"final values match rehearsal ({len(got)})")
     if res["missing_rects"]:
         print(f"WARNING: no rect measured for {res['missing_rects']}")
-    return 0
+    return 1 if close_err else 0
 
 
 # ---- compose / proof (Task 8) ----------------------------------------------------------------
@@ -518,8 +589,10 @@ def proof_record(spec, out_root=None):
             res = recorder.run(PROOF_EVENTS, excel=excel, kdrec=kdrec, out_dir=str(root / "record"),
                                kill_file=str(BUILD / "STOP"), refs=[PROOF_FOCUS],
                                end_t=PROOF_END_T)
-        finally:
-            excel.close_no_save()
+        except BaseException:
+            _close_quietly(excel)          # never let a failed close replace the abort
+            raise
+        excel.close_no_save()
     if res["missing_rects"]:
         raise recorder.RunAborted(f"no rect measured for {res['missing_rects']}")
     return res
@@ -571,7 +644,8 @@ def verify_stage(spec_path, out_root=None, mask_path=None):
     res = verify.run(str(out), _read_events(rec / "events.jsonl"), segs, spec,
                      json.loads(mask_path.read_text(encoding="utf-8")), keys=keys,
                      offset=json.loads(off_path.read_text(encoding="utf-8"))["offset"],
-                     frozen=json.loads(fz.read_text(encoding="utf-8")) if fz.exists() else {},
+                     frozen=(spec_mod.frozen_values(json.loads(fz.read_text(encoding="utf-8")))
+                             if fz.exists() else {}),
                      contact_png=str(root / "contact-sheet.png"))
     for f in res["failures"]:
         print(f"FAIL {f}", file=sys.stderr)
