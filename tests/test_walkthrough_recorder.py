@@ -222,11 +222,12 @@ def test_events_logged_in_order_with_actuals(tmp_path):
     # type: kdrec type, then Return.
     acts = [a for a in kd.log if a[0] in ("move", "click", "type", "key")]
     assert acts[0][:5] == ("move", "--x", "330", "--y", "940")
-    assert acts[1] == ("click",)
+    xl = ("--bundle", "com.microsoft.Excel")     # kdrec's frontmost guard on every input
+    assert acts[1] == ("click",) + xl
     assert acts[2][:5] == ("move", "--x", "132", "--y", "210")
-    assert acts[3] == ("click",)
-    assert acts[4][:3] == ("type", "--text", "5.25")
-    assert acts[5] == ("key", "--combo", "return")
+    assert acts[3] == ("click",) + xl
+    assert acts[4][:3] == ("type", "--text", "5.25") and acts[4][-2:] == xl
+    assert acts[5] == ("key", "--combo", "return") + xl
     # the type event spans type + Return
     assert rows[2]["actual_end"] - rows[2]["actual_start"] == pytest.approx(0.4)
     assert res["events"] == 3
@@ -888,3 +889,57 @@ def test_universal_control_blip_is_tolerated_then_aborts_if_it_stays():
     r2.name = "Book.xlsx"
     with pytest.raises(recorder.RunAborted, match="focus lost"):
         r2.check("stuck")
+
+
+# ---- final review, Important 3: focus/kill checked immediately before every input ----------
+
+def test_every_click_type_and_key_carries_excel_bundle_guard(tmp_path):
+    _, kd, _ = live(tmp_path)
+    inputs = [a for a in kd.log if a[0] in ("click", "type", "key")]
+    assert [a[0] for a in inputs] == ["click", "click", "type", "key"]
+    for a in inputs:
+        assert a[a.index("--bundle") + 1] == "com.microsoft.Excel"
+
+
+def test_kill_file_between_glide_and_click_stops_before_click(tmp_path):
+    clock = Clock()
+    kill = tmp_path / "STOP"
+
+    def on_action(kd, args):
+        if args[0] == "move":
+            kill.write_text("")
+
+    kd = FakeKdrec(clock, on_action=on_action)
+    with pytest.raises(recorder.RunAborted, match="kill file"):
+        live(tmp_path, kd=kd)
+    assert not [a for a in kd.log if a[0] == "click"]
+
+
+def test_kill_file_during_typing_stops_before_return(tmp_path):
+    clock = Clock()
+    kill = tmp_path / "STOP"
+
+    def on_action(kd, args):
+        if args[0] == "type":
+            kill.write_text("")
+
+    kd = FakeKdrec(clock, on_action=on_action)
+    with pytest.raises(recorder.RunAborted, match="kill file"):
+        live(tmp_path, kd=kd)
+    assert [a for a in kd.log if a[0] == "type"]
+    assert not [a for a in kd.log if a[0] == "key"]
+
+
+def test_kdrec_guard_exit_aborts_the_take(tmp_path):
+    from walkthrough import kdrec as kdrec_mod
+    clock = Clock()
+
+    def on_action(kd, args):
+        if args[0] == "click":
+            raise kdrec_mod.KdrecError("frontmost app is com.apple.Terminal, not "
+                                       "com.microsoft.Excel: input not posted")
+
+    kd = FakeKdrec(clock, on_action=on_action)
+    with pytest.raises(recorder.RunAborted, match="input not posted"):
+        live(tmp_path, kd=kd)
+    assert kd.recordings[0].stopped

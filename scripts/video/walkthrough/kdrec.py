@@ -43,11 +43,21 @@ def args_for_move(x, y, ms):
     return ["move", "--x", _num(x), "--y", _num(y), "--ms", _num(ms)]
 
 
-def args_for_click():
-    return ["click"]
+def _bundle_args(bundle):
+    """`--bundle ID`: kdrec checks the frontmost app is ID immediately before every posted
+    mouse-down/up and key-down/up, and exits nonzero without posting on a mismatch."""
+    if bundle is None:
+        return []
+    if not bundle:
+        raise ValueError("bundle must be a non-empty bundle id")
+    return ["--bundle", bundle]
 
 
-def args_for_type(text, cps=9, seed=None):
+def args_for_click(bundle=None):
+    return ["click"] + _bundle_args(bundle)
+
+
+def args_for_type(text, cps=9, seed=None, bundle=None):
     """Keystroke timing jitters ±25 % from a fixed seed (kdrec's default 842), so runs repeat."""
     if not text:
         raise ValueError("type needs non-empty text")
@@ -58,7 +68,7 @@ def args_for_type(text, cps=9, seed=None):
         if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2 ** 63:
             raise ValueError(f"seed must be an int 0..2**63-1, got {seed!r}")
         args += ["--seed", str(seed)]
-    return args
+    return args + _bundle_args(bundle)
 
 
 def normalise_combo(combo):
@@ -74,8 +84,8 @@ def normalise_combo(combo):
     return "+".join(mods + [key])
 
 
-def args_for_key(combo):
-    return ["key", "--combo", normalise_combo(combo)]
+def args_for_key(combo, bundle=None):
+    return ["key", "--combo", normalise_combo(combo)] + _bundle_args(bundle)
 
 
 def args_for_record(title_contains, fps, out, bundle=None):

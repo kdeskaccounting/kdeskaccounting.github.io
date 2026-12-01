@@ -218,3 +218,39 @@ def test_record_two_seconds_of_textedit_window(tmp_path):
     assert abs(float(info["format"]["duration"]) - 2.0) <= 0.2
     num, den = info["streams"][0]["r_frame_rate"].split("/")
     assert abs(int(num) / int(den) - 60) < 0.5
+
+
+# ---- final review, Important 3: the frontmost guard on every posted input -----------------
+
+def test_input_args_carry_bundle_guard():
+    b = "com.microsoft.Excel"
+    assert kdrec.args_for_click(bundle=b) == ["click", "--bundle", b]
+    assert kdrec.args_for_type("ab", bundle=b)[-2:] == ["--bundle", b]
+    assert kdrec.args_for_key("return", bundle=b) == ["key", "--combo", "return", "--bundle", b]
+    for fn in (lambda: kdrec.args_for_click(bundle=""),
+               lambda: kdrec.args_for_type("a", bundle=""),
+               lambda: kdrec.args_for_key("a", bundle="")):
+        with pytest.raises(ValueError, match="bundle"):
+            fn()
+
+
+def _swift_func(name):
+    src = kdrec.SRC.read_text(encoding="utf-8")
+    start = src.index(f"func {name}(")
+    end = src.find("\nfunc ", start + 1)
+    return src[start:end]
+
+
+def test_swift_checks_front_app_inside_every_click_and_key_post():
+    # The guard lives in the posting primitives, so it runs immediately before EVERY posted
+    # mouse-down/up and key-down/up (each character of `type`, the Return after it).
+    mouse = _swift_func("postMouse")
+    assert "requireFrontBundle()" in mouse and ".mouseMoved" in mouse
+    assert "requireFrontBundle()" in _swift_func("postKey")
+    guard = _swift_func("requireFrontBundle")
+    assert "frontmostBundle()" in guard and "frontWindowBundle()" in guard
+    assert "code: 5" in guard and "releaseHeld()" in guard
+    assert "frontmostApplication" in _swift_func("frontmostBundle")
+    assert "CGWindowListCopyWindowInfo" in _swift_func("frontWindowBundle")
+    for cmd in ("cmdClick", "cmdKey", "cmdType"):
+        assert 'values["bundle"]' in _swift_func(cmd) or "setFrontGuard(a)" in _swift_func(cmd)

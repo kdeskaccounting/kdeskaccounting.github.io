@@ -11,6 +11,11 @@ until first_pts + event t. Shortly before each action (CHECK_LEAD s) it checks:
   - excel.dialog_present() is None (no other Excel window at any layer);
   - excel.grid_signature() is unchanged (R11: an in-window bar such as Protected View or
     "update links" shrinks the grid area and would shift every calibrated cell rect).
+Those checks can run up to ~1 s before the input lands (a glide, a settle, a typed string),
+so every click, `type` and `key` also passes kdrec `--bundle com.microsoft.Excel`: kdrec checks
+the frontmost app immediately before EACH posted mouse-down/up and key-down/up and exits
+nonzero without posting on a mismatch (a KdrecError, so the take aborts). The kill file is
+checked again right before each click and before the Return that follows a `type`.
 Any failure raises RunAborted and writes ABORTED (the reason) into out_dir: the partial
 capture is invalid. Each action appends {event_index, target_t, actual_start, actual_end}
 to events.jsonl, on the kdrec host clock relative to the first captured frame (first_pts).
@@ -205,7 +210,8 @@ class _Run:
         if not click:
             return a, a
         self.sleep(CLICK_SETTLE)            # R22: let the pointer settle after the glide
-        return a, self._k(_kdrec_mod.args_for_click())
+        self.check_kill("before click")
+        return a, self._k(_kdrec_mod.args_for_click(bundle=EXCEL_BUNDLE))
 
     def _await_sheet(self, sheet):
         """R22: Excel processes a tab click asynchronously. Poll until `sheet` is active
@@ -241,11 +247,12 @@ class _Run:
         elif do == "move":
             first, last = self._move_click(self.excel.cell_rect(ev["cell"]), click=False)
         elif do == "type":
-            first = last = self._k(_kdrec_mod.args_for_type(ev["text"]))
+            first = last = self._k(_kdrec_mod.args_for_type(ev["text"], bundle=EXCEL_BUNDLE))
             if ev.get("enter"):
-                last = self._k(_kdrec_mod.args_for_key("return"))
+                self.check_kill("before Return")
+                last = self._k(_kdrec_mod.args_for_key("return", bundle=EXCEL_BUNDLE))
         elif do == "key":
-            first = last = self._k(_kdrec_mod.args_for_key(ev["combo"]))
+            first = last = self._k(_kdrec_mod.args_for_key(ev["combo"], bundle=EXCEL_BUNDLE))
         elif do == "scroll":
             t0 = self.now()
             self.excel.scroll_to(ev["to"])

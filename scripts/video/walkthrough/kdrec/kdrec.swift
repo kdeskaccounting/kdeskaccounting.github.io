@@ -13,12 +13,19 @@
 //       first frame: {"started_host_time", "first_pts", "fps", "width", "height", "scale", ...}
 //       on SIGINT:   {"stopped_host_time", "frames", "captured", "duplicated", "dropped", "shifted", "max_shift_slots", ...}
 //   kdrec move --x X --y Y --ms D              cubic in-out glide, 120 Hz mouseMoved
-//   kdrec click [--count N]                    left click at the current pointer position
-//   kdrec type --text S --cps 9 [--seed N]     ±25 % jitter from a fixed seed
-//   kdrec key --combo cmd+opt+r
+//   kdrec click [--count N] [--bundle ID]      left click at the current pointer position
+//   kdrec type --text S --cps 9 [--seed N] [--bundle ID]   ±25 % jitter from a fixed seed
+//   kdrec key --combo cmd+opt+r [--bundle ID]
 //
 // Input commands refuse (rather than silently doing nothing) when Accessibility is not
 // granted. They check with AXIsProcessTrusted(), which never shows a prompt.
+//
+// --bundle ID (the frontmost guard): immediately before EVERY posted mouse-down/up and
+// key-down/up, the frontmost application must be ID, and so must the owner of the frontmost
+// on-screen layer-0 window. On a mismatch nothing more is posted: anything this process is
+// holding down (a mouse button, a key, a modifier) is released, and it exits 5 with
+// {"error": "... input not posted"}. Events go to the global HID tap, so without the guard a
+// click or a Return would land in whatever app took focus mid-command.
 
 import AVFoundation
 import AppKit
@@ -144,6 +151,56 @@ func cmdFront() {
     emit(out)
 }
 
+// MARK: - frontmost guard
+
+var frontGuard: String? = nil
+var heldMouse: CGPoint? = nil
+var heldKeys: [CGKeyCode] = []        // in press order (modifiers first)
+
+func setFrontGuard(_ a: Args) {
+    guard let b = a.values["bundle"] else { return }
+    guard !b.isEmpty else { fail("--bundle is empty") }
+    frontGuard = b
+}
+
+/// The frontmost app's bundle id, read fresh. A command-line tool has no running main loop,
+/// so NSWorkspace's KVO-backed frontmostApplication could lag; spin the run loop once to
+/// deliver pending activation changes before reading it.
+func frontmostBundle() -> String {
+    _ = RunLoop.current.run(mode: .default, before: Date())
+    return NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+}
+
+/// The bundle id owning the frontmost on-screen layer-0 window (stateless, from the window
+/// server), or "" when there is none.
+func frontWindowBundle() -> String {
+    let info = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                           kCGNullWindowID) as? [[String: Any]]) ?? []
+    for w in info where ((w[kCGWindowLayer as String] as? Int) ?? 0) == 0 {
+        guard let pid = w[kCGWindowOwnerPID as String] as? Int32 else { continue }
+        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+    }
+    return ""
+}
+
+func releaseHeld() {
+    if let p = heldMouse { rawPostMouse(.leftMouseUp, p) }
+    heldMouse = nil
+    for code in heldKeys.reversed() { rawPostKey(code, down: false, flags: []) }
+    heldKeys = []
+}
+
+/// Called immediately before every posted click/key event when --bundle was given.
+func requireFrontBundle() {
+    guard let want = frontGuard else { return }
+    let app = frontmostBundle()
+    let win = frontWindowBundle()
+    if app == want && win == want { return }
+    releaseHeld()
+    fail("frontmost app is \(app.isEmpty ? "?" : app) (front window owner \(win.isEmpty ? "?" : win)), "
+         + "not \(want): input not posted", code: 5)
+}
+
 // MARK: - move / click
 
 func easeInOutCubic(_ t: Double) -> Double {
@@ -154,7 +211,17 @@ func currentPointer() -> CGPoint {
     CGEvent(source: nil)?.location ?? .zero
 }
 
+/// Every click event goes through here: guarded (when --bundle is set) immediately before it
+/// is posted. Pointer moves are not guarded (a glide clicks nothing; 120 Hz checks would
+/// cost the glide its timing).
 func postMouse(_ type: CGEventType, _ p: CGPoint, clickState: Int64 = 1) {
+    if type != .mouseMoved { requireFrontBundle() }
+    rawPostMouse(type, p, clickState: clickState)
+    if type == .leftMouseDown { heldMouse = p }
+    if type == .leftMouseUp { heldMouse = nil }
+}
+
+func rawPostMouse(_ type: CGEventType, _ p: CGPoint, clickState: Int64 = 1) {
     let src = CGEventSource(stateID: .hidSystemState)
     guard let e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: p,
                           mouseButton: .left) else { fail("could not create mouse event") }
@@ -187,6 +254,7 @@ func cmdClick(_ a: Args) {
     let countD = a.double("count", default: 1)
     guard [1.0, 2.0, 3.0].contains(countD) else { fail("--count must be 1, 2 or 3") }
     let count = Int(countD)
+    setFrontGuard(a)
     requireAccessibility()
     let p = currentPointer()
     let t0 = CACurrentMediaTime()
@@ -221,7 +289,19 @@ let modifiers: [String: (code: CGKeyCode, flag: CGEventFlags)] = [
     "alt": (58, .maskAlternate), "ctrl": (59, .maskControl),
 ]
 
+/// Every key event goes through here: guarded (when --bundle is set) immediately before it
+/// is posted, so each character of `type` and the Return after it are checked.
 func postKey(_ code: CGKeyCode, down: Bool, flags: CGEventFlags, unicode: String? = nil) {
+    requireFrontBundle()
+    rawPostKey(code, down: down, flags: flags, unicode: unicode)
+    if down {
+        heldKeys.append(code)
+    } else if let i = heldKeys.lastIndex(of: code) {
+        heldKeys.remove(at: i)
+    }
+}
+
+func rawPostKey(_ code: CGKeyCode, down: Bool, flags: CGEventFlags, unicode: String? = nil) {
     let src = CGEventSource(stateID: .hidSystemState)
     guard let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down) else {
         fail("could not create key event")
@@ -245,6 +325,7 @@ func cmdKey(_ a: Args) {
         guard let mod = modifiers[m] else { fail("unknown modifier \(m)") }
         mods.append(mod)
     }
+    setFrontGuard(a)
     requireAccessibility()
     let t0 = CACurrentMediaTime()
     var flags: CGEventFlags = []
@@ -279,6 +360,7 @@ func cmdType(_ a: Args) {
     }
     guard !text.isEmpty else { fail("--text is empty") }
     guard cps > 0 else { fail("--cps must be > 0") }
+    setFrontGuard(a)
     requireAccessibility()
     var rng = SplitMix64(state: seed)
     let base = 1.0 / cps
