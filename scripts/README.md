@@ -25,6 +25,22 @@ channel analytics + traffic sources (YouTube Analytics API, ~48 h lag). The Mond
 uv run scripts/pull_youtube_snapshot.py --print
 ```
 
+## `pull_funnel_snapshot.py`
+
+Appends one row per run to `marketing/seo-tracking/funnel-snapshots.jsonl`: the people funnel from Google
+Analytics over the 28 days ending yesterday, with bot traffic left out. A country is flagged as bots when it
+has 20+ sessions and under 5% of them engaged; every figure after that excludes the flagged countries:
+sessions (search by engine, direct, everything else), template-page views, people and clicks on Gumroad links
+(free or paid, read from the front matter in `content/templates/*/index.md`) and the clicks made from posts.
+It also carries full-price sales from the newest `gumroad-snapshots.jsonl` row and works out
+`sales_per_template_view_pct`, so run it after `pull_gumroad_snapshot.py`. People are counted by Google, never
+added up across links. It is not in the Monday job yet.
+
+```bash
+uv run scripts/pull_funnel_snapshot.py --print    # print the row, write nothing
+uv run scripts/pull_funnel_snapshot.py            # append it
+```
+
 ## `video/youtube_publish.py`
 
 Uploads walkthroughs and Shorts through the YouTube Data API — no browser, no CDP session. Sets title,
