@@ -1,0 +1,348 @@
+# ASC 606 Commission Accrual Workbook v10 - premium walkthrough (Stephen's voice, real Excel).
+# Schema: .superpowers/sdd/2026-11-23-premium-walkthroughs/context.md; validated by
+# scripts/video/walkthrough/spec.py. The tour follows the product page
+# (content/templates/asc606/index.md), in the workbook's own tab names. Every `expect:` value
+# was predicted from a LibreOffice recalculation of a temp copy with the same typed inputs,
+# applied in order (one recalculated state per typed input); `rehearse` reads the real values
+# back from Excel into frozen.json, and Stephen approves those at G2.
+# Re-scripted 2026-11-24 for v10 (fixed release): Selected Period now ships as Jan 2026, the
+# benefit period moved to Setup!C22, sixteen sample deals, JE-004 cancellations/clawbacks
+# (Commission Data V:AB), JE totals at H27/I27/H28.
+# Typed inputs persist for the rest of the tour, so every number after them includes them, in
+# this order: Setup Estimated Benefit Period 60 -> 48 months; Laura Kim's deal amount
+# 200,000 -> 250,000; Nina Alvarez's Clawback % 100% -> 50%.
+# The Selected Period (Setup!C13, a dropdown) is left at Jan 2026.
+slug: asc606
+product: ASC 606 Commission Accrual Workbook
+source: ~/kdeskaccountingtemplates/templates/asc606/release_v10/ASC_606_Commission_Accrual_Workbook_v10.xlsx
+source_md5: 22a0c44b0450eb0e9625311a59a20906     # the v10 release file (2026-11-24)
+workbook_name: ASC 606 Commission Accrual Workbook.xlsx
+window: {width: 1440, height: 860, zoom: 125}     # R17: Excel clamps the height to 860
+voice_name: "Stephen – Park Detective"
+tts: {provider: elevenlabs, model: eleven_v4}     # Stephen 2026-11-24: v4, the model his clone was trained on
+end_card: {price_from_gumroad: mwmwpe, url: kdeskaccounting.com/templates/asc606}
+
+beats:
+  # ---- Instructions (the workbook opens on this tab) -------------------------------------
+  - id: intro
+    narration: >-
+      This is my ASC six oh six commission workbook. It capitalizes and amortizes sales
+      commissions under ASC three forty, forty, for up to fifty deals, cancellations and
+      clawbacks included, in plain Excel with no macros. Seven working tabs follow this one,
+      and the quick-start guide lists them in order.
+    caption: {text: "Fifty deals, plain Excel, no macros", "on": {word: fifty}}
+    camera: {focus: "Instructions!A14:C20", zoom: 1.3}
+    actions:
+      # Instructions rows 5-12 are tall; the quick-start guide starts below the first screen
+      - {"on": {word: Seven}, do: scroll, to: "Instructions!A14"}
+      - {"on": {word: guide}, do: move, cell: "Instructions!B15"}
+
+  # ---- Setup ------------------------------------------------------------------------------
+  - id: setup
+    narration: >-
+      Setup holds the company name, the fiscal year start, and the selected period, which
+      drives every tab. The sample file is set to January twenty twenty-six.
+    caption: {text: "One selected period drives the close", "on": {word: selected}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Setup}, do: tab, sheet: Setup}
+      - {"on": {word: January}, do: move, cell: "Setup!C13"}
+    expect: {"Setup!C9": "FY2026 P01"}
+
+  - id: setup-gl
+    narration: >-
+      Further down are the general ledger codes, including a clawback receivable for
+      cancellations. Use your own, and every entry picks them up.
+    caption: {text: "Your own GL codes", "on": {word: codes}}
+    camera: {focus: "Setup!B26:D31", zoom: 1.4}
+    actions:
+      - {"on": {word: Further}, do: scroll, to: "Setup!A16"}
+      - {"on": {word: ledger}, do: move, cell: "Setup!C27"}
+      - {"on": {word: receivable}, do: move, cell: "Setup!C31"}
+    expect: {"Setup!C27": "1810 - Deferred Commission Asset", "Setup!C28": "2150 - Commissions Payable",
+             "Setup!C29": "6020 - Commission Expense",
+             "Setup!C31": "1350 - Commission Clawback Receivable"}
+
+  - id: setup-benefit
+    narration: >-
+      Just above them is the default benefit period, sixty months, for deals that use that
+      method. Say your customers stay about four years. I'll change it to
+      forty-eight.
+    caption: {text: "One default benefit period", "on": {word: benefit}}
+    camera: {focus: "Setup!B22:D22", zoom: 1.6}
+    actions:
+      - {"on": {word: sixty}, do: select, cell: "Setup!C22"}
+      # C22 is General-formatted with whole-number validation 1-600: a plain whole number
+      - {"on": {word: change}, do: type, text: "48", enter: true}
+    expect: {"Setup!C22": 48.0}
+
+  # ---- Commission Data --------------------------------------------------------------------
+  - id: commission-data
+    narration: >-
+      Commission Data is the deal register, one row per deal. Yellow cells are inputs: rep,
+      deal ID, close date, amount, rate, term and amortization type, plus an optional cancel
+      date and clawback percentage.
+    caption: {text: "One row per deal", "on": {word: register}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Commission}, do: tab, sheet: Commission Data}
+
+  - id: data-first-deal
+    narration: >-
+      Alice Chen's deal is one hundred twenty-five thousand dollars at eight percent, so the
+      commission is ten thousand. It amortizes over its twenty-four month term at four
+      hundred sixteen dollars and sixty-seven cents a month, starting the month after close.
+    caption: {text: "Commission = deal amount x rate", "on": {word: commission}}
+    camera: {focus: "Commission Data!B4:L9", zoom: 1.3}
+    actions:
+      - {"on": {word: commission}, do: move, cell: "Commission Data!I5"}
+      - {"on": {word: starting}, do: move, cell: "Commission Data!L5"}
+    expect: {"Commission Data!I5": 10000.0, "Commission Data!J5": 24.0,
+             "Commission Data!K5": 416.666666666667}
+
+  - id: data-types
+    narration: >-
+      Carol Johnson's deal uses the benefit period, so it now runs forty-eight months, at
+      three hundred fifty dollars a month. David Kim's is immediately expensed under the
+      practical expedient.
+    caption: {text: "Three amortization types, chosen per deal", "on": {word: Carol}}
+    camera: {focus: "Commission Data!B4:K9", zoom: 1.3}
+    actions:
+      - {"on": {word: Carol}, do: move, cell: "Commission Data!H7"}
+      - {"on": {word: fifty}, do: move, cell: "Commission Data!K7"}
+      - {"on": {word: David}, do: move, cell: "Commission Data!H8"}
+    expect: {"Commission Data!J7": 48.0, "Commission Data!K7": 350.0, "Commission Data!J8": 1.0}
+
+  - id: data-typed
+    narration: >-
+      Laura Kim's deal is the one new deal this period, at two hundred thousand dollars. Say
+      it closed at two hundred fifty thousand instead. I select the amount and enter the new
+      figure. The commission is now twenty thousand, amortized from February at five hundred
+      fifty-five dollars and fifty-six cents a month.
+    caption: {text: "Change a deal and everything follows", "on": {word: instead}}
+    camera: {focus: "Commission Data!B14:L16", zoom: 1.4}
+    actions:
+      - {"on": {word: select}, do: select, cell: "Commission Data!E15"}
+      # E15 is a number cell (#,##0.00), validation >= 0: type the bare amount
+      - {"on": {word: enter}, do: type, text: "250000", enter: true}
+      - {"on": {word: now}, do: move, cell: "Commission Data!I15"}
+      - {"on": {word: February}, do: move, cell: "Commission Data!K15"}
+    expect: {"Commission Data!E15": 250000.0, "Commission Data!I15": 20000.0,
+             "Commission Data!K15": 555.555555555556, "Commission Data!R15": "New this period"}
+
+  - id: data-cancel
+    narration: >-
+      New in this version: cancellations. Nina Alvarez's deal, over on the right, was
+      cancelled on January twentieth, entered on her original row. Amortization stops after
+      January, and the five thousand, three hundred thirty-three dollars and thirty-three
+      cents still unamortized is released. Her plan claws back the full six thousand.
+    caption: {text: "Cancel date and clawback on the original row", "on": {word: cancellations}}
+    camera: {focus: "Commission Data!U19:AB21", zoom: 1.4}
+    actions:
+      - {"on": {word: Nina}, do: move, cell: "Commission Data!B20"}
+      # V:AB sit past the first screen; T5 puts T..AB in view (rows 1-4 stay frozen)
+      - {"on": {word: right}, do: scroll, to: "Commission Data!T5"}
+      - {"on": {word: cancelled}, do: move, cell: "Commission Data!V20"}
+      - {"on": {word: released}, do: move, cell: "Commission Data!Z20"}
+      - {"on": {word: claws}, do: move, cell: "Commission Data!AA20"}
+    expect: {"Commission Data!I20": 6000.0, "Commission Data!U20": 36.0,
+             "Commission Data!Y20": 4.0, "Commission Data!Z20": 5333.33333333333,
+             "Commission Data!W20": 1.0, "Commission Data!AA20": 6000.0,
+             "Commission Data!AB20": -666.666666666667}
+
+  - id: data-clawback
+    narration: >-
+      Say her plan only recovers half. I select the clawback percentage and enter fifty. The
+      clawback drops to three thousand, so the cancellation now costs two thousand, three
+      hundred thirty-three dollars and thirty-three cents.
+    caption: {text: "Partial clawbacks work too", "on": {word: half}}
+    camera: {focus: "Commission Data!U19:AB21", zoom: 1.4}
+    actions:
+      - {"on": {word: select}, do: select, cell: "Commission Data!W20"}
+      # W20 is percent-formatted (0%) with validation 0-1: type the bare number, Excel adds %
+      - {"on": {word: enter}, do: type, text: "50", enter: true}
+      - {"on": {word: drops}, do: move, cell: "Commission Data!AA20"}
+      - {"on": {word: costs}, do: move, cell: "Commission Data!AB20"}
+    expect: {"Commission Data!W20": 0.5, "Commission Data!AA20": 3000.0,
+             "Commission Data!AB20": 2333.33333333333, "Commission Data!AC20": "OK"}
+
+  # ---- Amortization Schedule --------------------------------------------------------------
+  - id: schedule
+    narration: >-
+      The Amortization Schedule spreads every deal across sixty months, starting at the
+      selected period. Deal details stay pinned on the left.
+    caption: {text: "Sixty months, one row per deal", "on": {word: sixty}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Amortization}, do: tab, sheet: Amortization Schedule}
+
+  - id: schedule-rows
+    narration: >-
+      Alice Chen's deal takes its last month of amortization in January. Laura Kim's row is
+      zero in January, then five hundred fifty-five dollars and fifty-six cents from February.
+      Nina Alvarez's row stops after January, the cancel month.
+    caption: {text: "Starts after close, stops at cancel", "on": {word: zero}}
+    camera: {focus: "Amortization Schedule!B5:L20", zoom: 1.1}
+    actions:
+      - {"on": {word: Alice}, do: move, cell: "Amortization Schedule!J5"}
+      - {"on": {word: zero}, do: move, cell: "Amortization Schedule!J15"}
+      - {"on": {word: February}, do: move, cell: "Amortization Schedule!K15"}
+      - {"on": {word: stops}, do: move, cell: "Amortization Schedule!K20"}
+    expect: {"Amortization Schedule!J5": 416.666666666667, "Amortization Schedule!K5": 0.0,
+             "Amortization Schedule!J15": 0.0, "Amortization Schedule!K15": 555.555555555556,
+             "Amortization Schedule!J20": 166.666666666667, "Amortization Schedule!K20": 0.0}
+
+  - id: schedule-totals
+    narration: >-
+      At the bottom, January's amortization comes to three thousand, eight hundred
+      ninety-two dollars and fifty-three cents. A separate line shows the balance released on
+      cancellation, and the deferred commission asset closes at sixty-eight
+      thousand, fifty-seven dollars and ninety-nine cents.
+    caption: {text: "Monthly expense, releases and the asset", "on": {word: bottom}}
+    camera: {focus: "Amortization Schedule!A55:K59", zoom: 1.2}
+    actions:
+      - {"on": {word: bottom}, do: scroll, to: "Amortization Schedule!J46"}
+      - {"on": {word: comes}, do: move, cell: "Amortization Schedule!J55"}
+      - {"on": {word: released}, do: move, cell: "Amortization Schedule!J59"}
+      - {"on": {word: closes}, do: move, cell: "Amortization Schedule!J57"}
+    expect: {"Amortization Schedule!J55": 3892.53472222222,
+             "Amortization Schedule!J59": 5333.33333333333,
+             "Amortization Schedule!J57": 68057.9861111111}
+
+  # ---- JE Generator -----------------------------------------------------------------------
+  - id: je
+    narration: >-
+      The journal entry generator turns the selected period into four summary entries:
+      capitalization, immediate expense, amortization, and cancellations. The banner at the
+      top sums up January.
+    caption: {text: "Four summary entries for the period", "on": {word: four}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: journal}, do: tab, sheet: JE Generator}
+      - {"on": {word: banner}, do: move, cell: "JE Generator!A3"}
+    expect:
+      "JE Generator!A3": "▶  SELECTED PERIOD: Jan 2026 (FY2026 P01)  │  Amortization: $3,893  │  New Capitalizations: $20,000  │  Immediately Expensed: $0  │  Released on Cancellation: $5,333"
+
+  - id: je-entries
+    narration: >-
+      Over here are the debits and credits. Capitalization is twenty thousand, Laura
+      Kim's commission: debit the deferred commission asset, credit commissions payable.
+      Amortization is three thousand, eight hundred ninety-two dollars and fifty-three cents.
+    caption: {text: "Debit the asset, credit the payable", "on": {word: debit}}
+    camera: {focus: "JE Generator!F4:I10", zoom: 1.3}
+    actions:
+      # Debit/Credit are columns H:I, past the wide Description column; F5 brings F..I into view
+      - {"on": {word: Over}, do: scroll, to: "JE Generator!F5"}
+      - {"on": {word: Capitalization}, do: move, cell: "JE Generator!H5"}
+      - {"on": {word: Amortization}, do: move, cell: "JE Generator!H9"}
+    expect: {"JE Generator!H5": 20000.0, "JE Generator!I6": 20000.0,
+             "JE Generator!H9": 3892.53, "JE Generator!I10": 3892.53}
+
+  - id: je-cancel
+    narration: >-
+      Entry four is Nina's cancellation. Debit the clawback receivable for three thousand,
+      credit the asset for the balance released, and the difference, two thousand, three
+      hundred thirty-three dollars and thirty-three cents, goes to commission expense. With
+      a full clawback, that line turns into a credit.
+    caption: {text: "Cancellations get their own entry", "on": {word: Entry}}
+    camera: {focus: "JE Generator!F11:I13", zoom: 1.5}
+    actions:
+      - {"on": {word: receivable}, do: move, cell: "JE Generator!H11"}
+      - {"on": {word: released}, do: move, cell: "JE Generator!I13"}
+      - {"on": {word: difference}, do: move, cell: "JE Generator!H12"}
+    expect: {"JE Generator!F11": "1350 - Commission Clawback Receivable",
+             "JE Generator!H11": 3000.0, "JE Generator!H12": 2333.33,
+             "JE Generator!I13": 5333.33}
+
+  - id: je-balance
+    narration: >-
+      The totals row shows twenty-nine thousand, two hundred twenty-five dollars and
+      eighty-six cents on each side, and the balance check reads zero.
+    caption: {text: "Debits equal credits", "on": {word: totals}}
+    camera: {focus: "JE Generator!G27:I28", zoom: 1.5}
+    actions:
+      - {"on": {word: totals}, do: scroll, to: "JE Generator!F17"}
+      - {"on": {word: side}, do: move, cell: "JE Generator!H27"}
+      - {"on": {word: check}, do: move, cell: "JE Generator!H28"}
+    expect: {"JE Generator!H27": 29225.86, "JE Generator!I27": 29225.86,
+             "JE Generator!H28": 0.0}
+
+  # ---- Rollforward ------------------------------------------------------------------------
+  - id: rollforward
+    narration: >-
+      The Rollforward tab carries the asset month by month: beginning balance, plus
+      capitalized, less amortized, less anything released on cancellation, equals ending.
+    caption: {text: "Beginning, plus capitalized, less amortized", "on": {word: beginning}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Rollforward}, do: tab, sheet: Rollforward}
+
+  - id: rollforward-january
+    narration: >-
+      January's release gets its own column. The ending balance matches the schedule check
+      beside it, and becomes February's opening.
+    caption: {text: "Releases flow through the rollforward", "on": {word: release}}
+    camera: {focus: "Rollforward!A4:G8", zoom: 1.4}
+    actions:
+      - {"on": {word: release}, do: move, cell: "Rollforward!E5"}
+      - {"on": {word: check}, do: move, cell: "Rollforward!G5"}
+      - {"on": {word: opening}, do: move, cell: "Rollforward!B6"}
+    expect: {"Rollforward!B5": 57283.8541666667, "Rollforward!C5": 20000.0,
+             "Rollforward!D5": 3892.53472222222, "Rollforward!E5": 5333.33333333333,
+             "Rollforward!F5": 68057.9861111111, "Rollforward!G5": 68057.9861111111,
+             "Rollforward!B6": 68057.9861111111}
+
+  # ---- Reconciliation ---------------------------------------------------------------------
+  - id: reconciliation
+    narration: >-
+      Reconciliation checks the entries against the deal data and the schedule, and counts
+      any deal rows the input check has flagged.
+    caption: {text: "Entries tie back to the source", "on": {word: checks}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Reconciliation}, do: tab, sheet: Reconciliation}
+
+  - id: reconciliation-zero
+    narration: >-
+      Every variance reads zero, including the three changes I made, and no rows are flagged.
+    caption: {text: "Every variance ties to zero", "on": {word: zero}}
+    camera: {focus: "Reconciliation!B5:E13", zoom: 1.2}
+    actions:
+      - {"on": {word: variance}, do: select, range: "Reconciliation!E6:E13"}
+    expect: {"Reconciliation!E6": 0.0, "Reconciliation!E7": 0.0, "Reconciliation!E8": 0.0,
+             "Reconciliation!E9": 0.0, "Reconciliation!E10": 0.0, "Reconciliation!E11": 0.0,
+             "Reconciliation!E12": 0.0, "Reconciliation!C13": 0.0, "Reconciliation!E13": 0.0}
+
+  # ---- Dashboard --------------------------------------------------------------------------
+  - id: dashboard
+    narration: >-
+      The Dashboard puts the period on one page. Commission capitalized to date is one hundred
+      fifty-six thousand, four hundred twenty-five dollars, next to this period's amortization
+      and the deferred asset balance.
+    caption: {text: "The period on one page", "on": {word: page}}
+    camera: {focus: "Dashboard!B5:G10", zoom: 1.2}
+    actions:
+      - {"on": {word: Dashboard}, do: tab, sheet: Dashboard}
+      - {"on": {word: capitalized}, do: move, cell: "Dashboard!B6"}
+      - {"on": {word: deferred}, do: move, cell: "Dashboard!F6"}
+    expect: {"Dashboard!B6": 156425.0, "Dashboard!D6": 3892.53472222222,
+             "Dashboard!F6": 68057.9861111111}
+
+  - id: dashboard-mix
+    narration: >-
+      Ten deals are active this period. Underneath is the mix by type: three immediately
+      expensed, eight on contract term, and five on the benefit period.
+    caption: {text: "Deals by amortization type", "on": {word: mix}}
+    camera: {focus: "Dashboard!B9:E19", zoom: 1.2}
+    actions:
+      - {"on": {word: Ten}, do: move, cell: "Dashboard!B9"}
+      - {"on": {word: mix}, do: move, cell: "Dashboard!C16"}
+    expect: {"Dashboard!B9": 10.0, "Dashboard!C16": 3.0, "Dashboard!C17": 8.0,
+             "Dashboard!C18": 5.0}
+
+  - id: close
+    narration: >-
+      That's the workbook. There's also a free five-deal version, so you can try it on your
+      own deals first. Both are at kdeskaccounting.com.
+    caption: {text: "Try the free five-deal version first", "on": {word: free}}
+    camera: {focus: window}

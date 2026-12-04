@@ -1,0 +1,283 @@
+# ASC 842 Lease Accounting Workbook v2.1 - premium walkthrough (Stephen's voice, real Excel).
+# Schema: .superpowers/sdd/2026-11-23-premium-walkthroughs/context.md; validated by
+# scripts/video/walkthrough/spec.py. The tour follows the v2.1 product page
+# (content/templates/asc842/index.md). Every `expect:` value was predicted from a
+# LibreOffice recalculation of a temp copy with the same typed inputs; `rehearse` reads the
+# real values back from Excel into frozen.json, and Stephen approves those at G2.
+# Typed inputs persist for the rest of the tour, so every number after the Lease Data beats
+# includes them (Setup default rate 5.25%; Sales Office: 2 free months, $300 step).
+slug: asc842
+product: ASC 842 Lease Accounting Workbook
+source: ~/kdeskaccountingtemplates/templates/asc842/ASC_842_Lease_Accounting_Workbook_v2.1.xlsx
+source_md5: 1853a0181700af2338a61b3e67bae06f     # the file Gumroad served on 2026-11-17
+workbook_name: ASC 842 Lease Accounting Workbook.xlsx
+window: {width: 1440, height: 860, zoom: 125}     # R17: Excel clamps the height to 860
+voice_name: "Stephen – Park Detective"
+tts: {provider: elevenlabs, model: eleven_v4}     # Stephen 2026-11-24: v4, the model his clone was trained on
+end_card: {price_from_gumroad: phxigq, url: kdeskaccounting.com/templates/asc842}
+
+beats:
+  # ---- Instructions (the workbook opens on this tab) -------------------------------------
+  - id: intro
+    narration: >-
+      This is my ASC eight forty-two lease accounting workbook, version two point one. It handles up to
+      twenty leases, operating, finance and short-term, in plain Excel with no macros. There
+      are eight working tabs plus this Instructions tab, which lists the steps in order. I'll go
+      through them with the sample leases that ship in the file.
+    caption: {text: "Twenty leases, plain Excel, no macros", "on": {word: twenty}}
+    camera: {focus: "Instructions!B12:C19", zoom: 1.3}
+    actions:
+      - {"on": {word: steps}, do: move, cell: "Instructions!B12"}
+
+  # ---- Setup ------------------------------------------------------------------------------
+  - id: setup
+    narration: >-
+      Setup comes first: your company name, the selected period, the default payment timing,
+      beginning or end of month, and the general ledger codes the journal entries post to.
+    caption: {text: "Period, payment timing and GL codes", "on": {word: period}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Setup}, do: tab, sheet: Setup}
+
+  - id: setup-rate
+    narration: >-
+      This cell is the default discount rate, five percent. Any lease with a blank rate uses
+      it, and the sample Sales Office lease is one. I'll change it to five point two five.
+    caption: {text: "Blank rates use the Setup default", "on": {word: blank}}
+    camera: {focus: "Setup!C11", zoom: 1.6}
+    actions:
+      - {"on": {word: cell}, do: select, cell: "Setup!C11"}
+      # C11 is percent-formatted: Excel adds the "%" as you type, so type the bare number
+      - {"on": {word: change}, do: type, text: "5.25", enter: true}
+    expect: {"Setup!C11": 0.0525}
+
+  # ---- Lease Data -------------------------------------------------------------------------
+  - id: lease-data
+    narration: >-
+      Lease Data is the register, one row per lease. The file comes with five: the HQ office,
+      a company vehicle, production equipment on a finance lease, a short-term copier, and the
+      Sales Office. Yellow cells are inputs: name, type, commencement, term, base rent and
+      rate.
+    caption: {text: "One row per lease", "on": {word: register}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Lease, nth: 1}, do: tab, sheet: Lease Data}
+
+  - id: lease-terms
+    narration: >-
+      Further right are the payment terms: timing, free rent months, and an escalation, either
+      a percent or a fixed dollar step. The Sales Office leaves its rate blank, so it picks up
+      the five point two five percent from Setup. Its lease liability comes to one hundred
+      twenty-four thousand, nine hundred eight dollars.
+    caption: {text: "Free rent and escalations are inputs", "on": {word: escalation}}
+    camera: {focus: "Lease Data!H4:P9", zoom: 1.4}
+    actions:
+      - {"on": {word: Further}, do: scroll, to: "Lease Data!G5"}
+      - {"on": {word: blank}, do: move, cell: "Lease Data!H9"}
+      - {"on": {word: liability}, do: select, cell: "Lease Data!P9"}
+    expect: {"Lease Data!P9": 124908.0}
+
+  - id: lease-typed
+    narration: >-
+      Now say the Sales Office came with two months of free rent, and a three hundred dollar
+      step each year instead of two fifty. I enter the free months here, and then the new step
+      amount, over here. Its liability drops to one hundred nineteen thousand, five hundred
+      thirty-four dollars and thirty cents.
+    caption: {text: "Two free months and a $300 step", "on": {word: enter}}
+    camera: {focus: "Lease Data!H4:P9", zoom: 1.4}
+    actions:
+      - {"on": {word: enter}, do: select, cell: "Lease Data!L9"}
+      - {"on": {word: here, nth: 1}, do: type, text: "2", enter: true}
+      - {"on": {word: new}, do: select, cell: "Lease Data!N9"}
+      - {"on": {word: here, nth: 2}, do: type, text: "300", enter: true}
+    expect: {"Lease Data!L9": 2.0, "Lease Data!N9": 300.0, "Lease Data!P9": 119534.3}
+
+  # ---- Payment Schedule -------------------------------------------------------------------
+  - id: payment-schedule
+    narration: >-
+      The Payment Schedule tab turns those terms into a payment for every month, and every
+      calculation in the workbook reads from here. If a lease doesn't follow a pattern, you can
+      type over any month, and that cell turns orange.
+    caption: {text: "Every calculation reads this tab", "on": {word: calculation}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Payment, nth: 1}, do: tab, sheet: Payment Schedule}
+
+  - id: payment-free
+    narration: >-
+      For the Sales Office, months one and two are now zero. That's the free rent. Month three
+      is back to thirty-five hundred.
+    caption: {text: "Free rent months pay zero", "on": {word: zero}}
+    camera: {focus: "Payment Schedule!B8:M10", zoom: 1.5}
+    actions:
+      - {"on": {word: Sales}, do: move, cell: "Payment Schedule!K9"}
+      - {"on": {word: Month}, do: move, cell: "Payment Schedule!M9"}
+    expect: {"Payment Schedule!K9": 0.0, "Payment Schedule!L9": 0.0, "Payment Schedule!M9": 3500.0}
+
+  - id: payment-step
+    narration: >-
+      Further along, month thirteen is the first step, from thirty-five hundred up to
+      thirty-eight hundred.
+    caption: {text: "The step lands on the anniversary", "on": {word: step}}
+    camera: {focus: "Payment Schedule!U8:X10", zoom: 1.6}
+    actions:
+      - {"on": {word: Further}, do: scroll, to: "Payment Schedule!S5"}
+      - {"on": {word: thirteen}, do: move, cell: "Payment Schedule!W9"}
+    expect: {"Payment Schedule!V9": 3500.0, "Payment Schedule!W9": 3800.0}
+
+  # ---- Lease Schedule ---------------------------------------------------------------------
+  - id: lease-schedule
+    narration: >-
+      Lease Schedule shows one lease at a time, with its first hundred and twenty months. Here
+      it's the HQ office: sixty months at five percent, with three months of free rent.
+    caption: {text: "One lease, month by month", "on": {word: time}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Lease, nth: 1}, do: tab, sheet: Lease Schedule}
+    expect:
+      "Lease Schedule!C4": "HQ Office Lease"
+      "Lease Schedule!D4": "Type: Operating  |  Term: 60 mo  |  Base: $5,000.00/mo  |  Beginning of month  |  Free: 3 mo  |  Escalation: Percent  |  IBR: 5.00%"
+
+  - id: lease-schedule-month
+    narration: >-
+      In month one nothing is paid, so the interest, one thousand one hundred eleven dollars
+      and forty-one cents, adds to the liability. The first rent payment, five thousand dollars,
+      comes in month four. The liability and the right-of-use asset both close to zero at the
+      end of the term.
+    caption: {text: "Free months still accrue interest", "on": {word: interest}}
+    camera: {focus: "Lease Schedule!C9:G13", zoom: 1.4}
+    actions:
+      - {"on": {word: interest}, do: move, cell: "Lease Schedule!D10"}
+      - {"on": {word: rent}, do: move, cell: "Lease Schedule!E13"}
+    expect: {"Lease Schedule!E10": 0.0, "Lease Schedule!D10": 1111.41, "Lease Schedule!A13": 4.0,
+             "Lease Schedule!E13": 5000.0}
+
+  # ---- JE Generator -----------------------------------------------------------------------
+  - id: je
+    narration: >-
+      The journal entry generator builds the entries for the selected period, March twenty
+      twenty-six, across every lease, using your account codes from Setup.
+    caption: {text: "Entries for the selected period", "on": {word: period}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: journal}, do: tab, sheet: JE Generator}
+
+  - id: je-cost
+    narration: >-
+      Operating lease cost is nine thousand five hundred ten dollars and fifty-three cents,
+      split between interest on the liability and amortization of the right-of-use asset.
+      Finance leases get depreciation and interest lines of their own.
+    caption: {text: "Operating cost: interest plus ROU amortization", "on": {word: split}}
+    camera: {focus: "JE Generator!D5:I13", zoom: 1.3}
+    actions:
+      - {"on": {word: cost}, do: move, cell: "JE Generator!H5"}
+      - {"on": {word: Finance}, do: move, cell: "JE Generator!H10"}
+    expect: {"JE Generator!H5": 9510.53, "JE Generator!I6": 1470.18, "JE Generator!I7": 8040.35}
+
+  - id: je-balance
+    narration: >-
+      Debits equal credits, twenty-four thousand three hundred fifty-four dollars and forty
+      cents each, and the check underneath reads zero.
+    caption: {text: "Debits equal credits", "on": {word: Debits}}
+    camera: {focus: "JE Generator!F21:I22", zoom: 1.5}
+    actions:
+      - {"on": {word: Debits}, do: move, cell: "JE Generator!H21"}
+      - {"on": {word: check}, do: move, cell: "JE Generator!H22"}
+    expect: {"JE Generator!H21": 24354.4, "JE Generator!I21": 24354.4, "JE Generator!H22": 0.0}
+
+  # ---- Rollforward ------------------------------------------------------------------------
+  - id: rollforward
+    narration: >-
+      Rollforward is the balance sheet view: beginning balance, additions, reductions and
+      ending balance for the lease liabilities and right-of-use assets, then the current and
+      long-term split.
+    caption: {text: "The balance sheet view", "on": {word: balance, nth: 1}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Rollforward}, do: tab, sheet: Rollforward}
+
+  - id: rollforward-maturity
+    narration: >-
+      Under that is the maturity analysis for the footnote: undiscounted payments by year, less
+      imputed interest, back to the present value of the lease liabilities.
+    caption: {text: "Maturity analysis back to present value", "on": {word: maturity}}
+    camera: {focus: "Rollforward!B20:E29", zoom: 1.3}
+    actions:
+      - {"on": {word: maturity}, do: move, cell: "Rollforward!E27"}
+      - {"on": {word: present}, do: move, cell: "Rollforward!E29"}
+    expect: {"Rollforward!E29": 430134.99}
+
+  - id: rollforward-wa
+    narration: >-
+      New in this version: the weighted average remaining lease term and discount rate, for
+      operating and finance leases separately. The operating leases come to three point two
+      five years at five point one two percent, and the five point two five I typed on Setup is
+      part of that average. The finance lease is three point one seven years at seven percent.
+    caption: {text: "Weighted-average term and discount rate", "on": {word: discount}}
+    camera: {focus: "Rollforward!B32:E35", zoom: 1.4}
+    actions:
+      - {"on": {word: New}, do: scroll, to: "Rollforward!A18"}
+      - {"on": {word: come}, do: move, cell: "Rollforward!C33"}
+      - {"on": {word: finance, nth: 2}, do: move, cell: "Rollforward!D33"}
+    expect:
+      "Rollforward!C33": 3.24957132232374
+      "Rollforward!C35": 0.0512433180516458
+      "Rollforward!D33": 3.16666666666667
+      "Rollforward!D35": 0.07
+
+  # ---- Reconciliation ---------------------------------------------------------------------
+  - id: reconciliation
+    narration: >-
+      Reconciliation ties the journal entries back to the schedules for the period: interest,
+      payments, total expense, cash paid, and the inputs to the weighted averages.
+    caption: {text: "Entries tie back to the schedules", "on": {word: ties}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Reconciliation}, do: tab, sheet: Reconciliation}
+
+  - id: reconciliation-zero
+    narration: >-
+      Every variance reads zero, even with the changes I made. If one ever doesn't, it tells
+      you where to look.
+    caption: {text: "Every variance ties to zero", "on": {word: zero}}
+    camera: {focus: "Reconciliation!B5:E19", zoom: 1.2}
+    actions:
+      - {"on": {word: variance}, do: select, range: "Reconciliation!E6:E12"}
+    expect:
+      "Reconciliation!E6": 0.0
+      "Reconciliation!E7": 0.0
+      "Reconciliation!E8": 0.0
+      "Reconciliation!E9": 0.0
+      "Reconciliation!E10": 0.0
+      "Reconciliation!E11": 0.0
+      "Reconciliation!E12": 0.0
+      "Reconciliation!E16": 0.0
+      "Reconciliation!E17": 0.0
+      "Reconciliation!E18": 0.0
+      "Reconciliation!E19": 0.0
+
+  # ---- Dashboard --------------------------------------------------------------------------
+  - id: dashboard
+    narration: >-
+      The Dashboard sums up the period, with one line for every lease underneath.
+    caption: {text: "The period on one page", "on": {word: sums}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Dashboard}, do: tab, sheet: Dashboard}
+
+  - id: dashboard-kpis
+    narration: >-
+      Total lease liability is four hundred thirty thousand, one hundred thirty-five dollars,
+      next to net right-of-use assets, period expense, and four active leases.
+    caption: {text: "Liability, ROU assets, expense", "on": {word: liability}}
+    camera: {focus: "Dashboard!B5:G10", zoom: 1.2}
+    actions:
+      - {"on": {word: Total}, do: move, cell: "Dashboard!B6"}
+    expect: {"Dashboard!B6": 430134.99, "Dashboard!B9": 4.0}
+
+  - id: close
+    narration: >-
+      That's the workbook. There's also a free three-lease version, so you can try it on your
+      own leases first. Both are at kdeskaccounting.com.
+    caption: {text: "Try the free three-lease version first", "on": {word: free}}
+    camera: {focus: window}

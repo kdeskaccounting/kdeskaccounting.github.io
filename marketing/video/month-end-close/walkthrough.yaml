@@ -1,0 +1,337 @@
+# Month-End Close Checklist + Tie-Out Workbook v1.1 - premium walkthrough (Stephen's voice, real Excel).
+# Schema: .superpowers/sdd/2026-11-23-premium-walkthroughs/context.md; validated by
+# scripts/video/walkthrough/spec.py. The tour follows the product page
+# (content/templates/month-end-close/index.md): README & Setup, Close Calendar,
+# Reconciliations, JE Tracker, Sign-Off. Every `expect:` value was predicted from a
+# LibreOffice recalculation of a temp copy with the same typed inputs; `rehearse` reads the
+# real values back from Excel into frozen.json, and Stephen approves those at G2.
+# v1.1 ships with Acme Corp. sample data part-way through a May 2026 close (42 tasks: 27 done,
+# 3 in progress, 1 blocked, 1 N/A; AP reconciliation flagged at $5,500; four balanced JEs)
+# and a $1.00 Tie-Out Tolerance in place of the old materiality threshold.
+# Typed inputs persist for the rest of the tour, so every number after them includes them:
+# (1) Close Calendar task 18 (G23) Blocked -> "Done"; (2) Reconciliations AP subledger F16
+# -> 203775.10, so the AP variance is zero and the row reads OK; (3) Reconciliations AP
+# status I16 -> "Done". Result: 28 done / 0 blocked, 0 flags, 12 reconciliations done.
+# Visibility (1440x860 at 125%): Close Calendar rows are 36 pt, so only ~10 task rows show;
+# the typing beat scrolls to row 19 first. JE Tracker's Status/Entry Check columns (L:M) sit
+# past the right edge until the je-source beat scrolls to column F. README scrolls to row 14
+# before the Setup table so the tolerance row is on screen.
+slug: month-end-close
+product: Month-End Close Checklist + Tie-Out Workbook
+source: ~/kdeskaccountingtemplates/templates/month-end-close/release_v1.1/month-end-close-checklist-v1.1.xlsx   # v1.1 release, 2026-11-24
+source_md5: c127258fd4d47f0574466d5114d4cbdb
+workbook_name: Month-End Close Checklist.xlsx
+window: {width: 1440, height: 860, zoom: 125}     # R17: Excel clamps the height to 860
+voice_name: "Stephen – Park Detective"
+tts: {provider: elevenlabs, model: eleven_v4}     # Stephen 2026-11-24: v4, the model his clone was trained on
+end_card: {price_from_gumroad: month-end-close-checklist, url: kdeskaccounting.com/templates/month-end-close}
+
+beats:
+  # ---- README & Setup (the workbook opens on this tab) ------------------------------------
+  - id: intro
+    narration: >-
+      This is my month-end close checklist and tie-out workbook: a task calendar, balance sheet
+      reconciliations, a journal entry log and a sign-off page, in five tabs of plain Excel with
+      no macros. This first tab has a six-step quickstart.
+    caption: {text: "The whole close in one workbook", "on": {word: plain}}
+    camera: {focus: "README & Setup!B5:F11", zoom: 1.3}
+    actions:
+      - {"on": {word: quickstart}, do: move, cell: "README & Setup!B6"}
+
+  - id: sample
+    narration: >-
+      It opens with sample data for a made-up company, Acme Corp, part-way through its May
+      close. This note lists which cells to clear before your own first close.
+    caption: {text: "Opens with sample data", "on": {word: sample}}
+    camera: {focus: "README & Setup!B9:F12", zoom: 1.4}
+    actions:
+      - {"on": {word: note}, do: move, cell: "README & Setup!B12"}
+
+  - id: setup
+    narration: >-
+      Under it is the Setup table. The yellow cells are inputs: company name, fiscal year end,
+      the current period, May twenty twenty-six in the sample, and the period end date. Every
+      other tab reads these.
+    caption: {text: "Every tab reads Setup", "on": {word: Every}}
+    camera: {focus: "README & Setup!B14:D22", zoom: 1.5}
+    actions:
+      - {"on": {word: Under}, do: scroll, to: "README & Setup!B14"}
+      - {"on": {word: company}, do: move, cell: "README & Setup!C16"}
+      - {"on": {word: current}, do: move, cell: "README & Setup!C18"}
+    expect: {"README & Setup!C16": "Acme Corp.", "README & Setup!C18": "May 2026"}
+
+  - id: setup-tolerance
+    narration: >-
+      This is the tie-out tolerance, one dollar by default. A subledger should agree to the
+      ledger to the cent, so any bigger difference gets flagged. Raise it only for rounding.
+    caption: {text: "A one-dollar tie-out tolerance", "on": {word: tie-out}}
+    camera: {focus: "README & Setup!B19:F22", zoom: 1.5}
+    actions:
+      - {"on": {word: tie-out}, do: select, cell: "README & Setup!C20"}
+    expect: {"README & Setup!C20": 1.0}
+
+  # ---- Close Calendar ---------------------------------------------------------------------
+  - id: calendar
+    narration: >-
+      The Close Calendar has forty-two tasks in five phases. The totals line counts every
+      status: twenty-seven done, three in progress, one blocked and one not applicable.
+    caption: {text: "Forty-two tasks in five phases", "on": {word: phases}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Calendar}, do: tab, sheet: Close Calendar}
+      - {"on": {word: totals}, do: move, cell: "Close Calendar!D4"}
+    expect:
+      "Close Calendar!B3": "Period: May 2026  |  Company: Acme Corp.  |  Due dates default to business days after Period End Date (overwrite any)  |  Add tasks anywhere in rows 6-200"
+      "Close Calendar!D4": "42 tasks total  |  27 done  |  3 in progress  |  1 blocked  |  1 N/A"
+
+  - id: calendar-columns
+    narration: >-
+      Each task has an owner, a due date, a status and notes. Owners start as roles, and due
+      dates fill in as business days after the period end. You can overwrite any of them.
+    caption: {text: "Owner, due date, status, notes", "on": {word: owner}}
+    camera: {focus: "Close Calendar!D5:H10", zoom: 1.3}
+    actions:
+      - {"on": {word: owner}, do: move, cell: "Close Calendar!E6"}
+      - {"on": {word: due, nth: 2}, do: move, cell: "Close Calendar!F6"}
+
+  - id: calendar-done
+    narration: >-
+      Status is a dropdown that colors the row: done is green, in progress yellow, blocked red.
+      Task eighteen is blocked, waiting on a vendor statement. Say it comes in and the vendors
+      tie. I type Done, and it turns green.
+    caption: {text: "Status colors the task", "on": {word: green, nth: 2}}
+    camera: {focus: "Close Calendar!C19:H25", zoom: 1.3}
+    actions:
+      - {"on": {word: Status}, do: scroll, to: "Close Calendar!B19"}
+      - {"on": {word: green, nth: 1}, do: move, cell: "Close Calendar!G21"}
+      - {"on": {word: yellow}, do: move, cell: "Close Calendar!G22"}
+      - {"on": {word: red}, do: move, cell: "Close Calendar!G23"}
+      - {"on": {word: eighteen}, do: move, cell: "Close Calendar!D23"}
+      - {"on": {word: Say}, do: select, cell: "Close Calendar!G23"}
+      - {"on": {word: type}, do: type, text: "Done", enter: true}
+    expect: {"Close Calendar!G23": "Done"}
+
+  - id: calendar-totals
+    narration: >-
+      The totals line up top has already caught up: twenty-eight done now, three still in
+      progress, and nothing blocked.
+    caption: {text: "The totals keep up", "on": {word: totals}}
+    camera: {focus: "Close Calendar!C4:H4", zoom: 1.5}
+    actions:
+      - {"on": {word: totals}, do: move, cell: "Close Calendar!D4"}
+    expect: {"Close Calendar!D4": "42 tasks total  |  28 done  |  3 in progress  |  0 blocked  |  1 N/A"}
+
+  - id: calendar-phases
+    narration: >-
+      Further down are the technical schedules, then equity and tax, and last, statements and
+      review, through locking the period. Add your own tasks in the blank rows below, and the
+      totals count them.
+    caption: {text: "Cutoff through the close package", "on": {word: statements}}
+    camera: {focus: "Close Calendar!C40:E47", zoom: 1.3}
+    actions:
+      - {"on": {word: Further}, do: scroll, to: "Close Calendar!B40"}
+      - {"on": {word: locking}, do: move, cell: "Close Calendar!D46"}
+      - {"on": {word: blank}, do: move, cell: "Close Calendar!D48"}
+
+  # ---- Reconciliations --------------------------------------------------------------------
+  - id: recs
+    narration: >-
+      Reconciliations is the tie-out: eighteen balance sheet accounts, from operating cash to
+      retained earnings. Each one names where its supporting balance comes from: a subledger, a
+      schedule, or one of the technical workbooks.
+    caption: {text: "Eighteen balance sheet tie-outs", "on": {word: eighteen}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: Reconciliations}, do: tab, sheet: Reconciliations}
+      - {"on": {word: names}, do: move, cell: "Reconciliations!D6"}
+    expect:
+      "Reconciliations!B3": "Period: May 2026  |  Currency: USD  |  Tie-out tolerance: 1.00  |  OK or FLAG once both balances are entered; INCOMPLETE if only one is"
+
+  - id: recs-columns
+    narration: >-
+      You enter the general ledger balance and the subledger or schedule balance. Variance is
+      the difference. The next column says OK inside the tolerance, FLAG outside it, and
+      incomplete if only one balance is in.
+    caption: {text: "Ledger vs. subledger, checked against the tolerance", "on": {word: Variance}}
+    camera: {focus: "Reconciliations!C5:I10", zoom: 1.3}
+    actions:
+      - {"on": {word: enter}, do: move, cell: "Reconciliations!E6"}
+      - {"on": {word: Variance}, do: move, cell: "Reconciliations!G6"}
+      - {"on": {word: "OK"}, do: move, cell: "Reconciliations!H6"}
+    expect: {"Reconciliations!G6": 0.0, "Reconciliations!H6": "OK"}
+
+  - id: recs-flag
+    narration: >-
+      In the sample, accounts payable is flagged, with a variance of five thousand, five hundred
+      dollars. The note says an invoice hit the ledger after the aging report was pulled.
+    caption: {text: "Outside the tolerance: FLAG", "on": {word: flagged}}
+    camera: {focus: "Reconciliations!C14:I18", zoom: 1.3}
+    actions:
+      - {"on": {word: payable}, do: move, cell: "Reconciliations!C16"}
+      - {"on": {word: flagged}, do: move, cell: "Reconciliations!H16"}
+      - {"on": {word: variance}, do: move, cell: "Reconciliations!G16"}
+    expect: {"Reconciliations!G16": 5500.0, "Reconciliations!H16": "FLAG"}
+
+  - id: recs-typed
+    narration: >-
+      So I pull a fresh aging that includes it: two hundred three thousand, seven hundred
+      seventy-five dollars and ten cents. I enter that here. The variance drops to zero and the
+      row turns OK. Then I set its status to Done.
+    caption: {text: "Fix the subledger, the flag clears", "on": {word: drops}}
+    camera: {focus: "Reconciliations!C14:I18", zoom: 1.3}
+    actions:
+      - {"on": {word: fresh}, do: select, cell: "Reconciliations!F16"}
+      - {"on": {word: here}, do: type, text: "203775.10", enter: true}
+      - {"on": {word: variance}, do: move, cell: "Reconciliations!G16"}
+      - {"on": {word: "OK"}, do: move, cell: "Reconciliations!H16"}
+      - {"on": {word: status}, do: select, cell: "Reconciliations!I16"}
+      - {"on": {word: Done}, do: type, text: "Done", enter: true}
+    expect:
+      "Reconciliations!F16": 203775.1
+      "Reconciliations!G16": 0.0
+      "Reconciliations!H16": "OK"
+      "Reconciliations!I16": "Done"
+
+  - id: recs-footer
+    narration: >-
+      At the bottom, the totals add up each column and count the flags. With payables fixed,
+      that count is zero.
+    caption: {text: "Totals and a flag count", "on": {word: totals}}
+    camera: {focus: "Reconciliations!D21:H25", zoom: 1.4}
+    actions:
+      - {"on": {word: bottom}, do: scroll, to: "Reconciliations!B12"}
+      - {"on": {word: totals}, do: move, cell: "Reconciliations!E25"}
+      - {"on": {word: count, nth: 1}, do: move, cell: "Reconciliations!H25"}
+    expect: {"Reconciliations!G25": 0.0, "Reconciliations!H25": "0 flags"}
+
+  # ---- JE Tracker -------------------------------------------------------------------------
+  - id: je
+    narration: >-
+      The journal entry tracker logs every entry line for the close: date, entry number,
+      description, account, debit and credit. The sample has four May entries, ending with a
+      legal fee accrual.
+    caption: {text: "Every entry, one row per line", "on": {word: logs}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: journal}, do: tab, sheet: JE Tracker}
+      - {"on": {word: number}, do: move, cell: "JE Tracker!D6"}
+      - {"on": {word: legal}, do: move, cell: "JE Tracker!E13"}
+
+  - id: je-source
+    narration: >-
+      Source says where each entry came from: manual, one of my lease, commission or fixed asset
+      workbooks, or your ledger system. Then preparer, reviewer and a status. The legal accrual
+      is still pending review.
+    caption: {text: "Scheduled entries apart from manual ones", "on": {word: Source}}
+    camera: {focus: "JE Tracker!F5:M14", zoom: 1.2}
+    actions:
+      - {"on": {word: Source}, do: scroll, to: "JE Tracker!F6"}
+      - {"on": {word: came}, do: move, cell: "JE Tracker!I6"}
+      - {"on": {word: status}, do: move, cell: "JE Tracker!L6"}
+      - {"on": {word: legal}, do: move, cell: "JE Tracker!L13"}
+
+  - id: je-entry-check
+    narration: >-
+      The last column, entry check, tests each entry number on its own: its debits have to equal
+      its credits. A one-sided entry says out of balance, even if another entry offsets it in
+      the totals. All four here read OK.
+    caption: {text: "Each entry has to balance on its own", "on": {word: tests}}
+    camera: {focus: "JE Tracker!J5:M14", zoom: 1.4}
+    actions:
+      - {"on": {word: column}, do: move, cell: "JE Tracker!M6"}
+      - {"on": {word: four}, do: move, cell: "JE Tracker!M13"}
+    expect: {"JE Tracker!M6": "OK", "JE Tracker!M11": "OK", "JE Tracker!M13": "OK"}
+
+  - id: je-check
+    narration: >-
+      At the bottom, the whole log: debits and credits each come to fifty-two thousand, one
+      hundred ninety-two dollars and fifty cents. The difference is zero and every entry checks
+      out, so it reads debits equal credits.
+    caption: {text: "The whole log balances", "on": {word: whole}}
+    camera: {focus: "JE Tracker!E54:I58", zoom: 1.5}
+    actions:
+      - {"on": {word: bottom}, do: scroll, to: "JE Tracker!B45"}
+      - {"on": {word: whole}, do: move, cell: "JE Tracker!G57"}
+      - {"on": {word: difference}, do: move, cell: "JE Tracker!I57"}
+      - {"on": {word: reads}, do: move, cell: "JE Tracker!F58"}
+    expect:
+      "JE Tracker!G57": 52192.5
+      "JE Tracker!H57": 52192.5
+      "JE Tracker!I57": 0.0
+      "JE Tracker!F58": "✓ Debits = Credits"
+
+  # ---- Sign-Off ---------------------------------------------------------------------------
+  - id: signoff
+    narration: >-
+      The last tab is the sign-off page, set up to print on one page. The header pulls the
+      company, period and dates from Setup.
+    caption: {text: "A one-page sign-off", "on": {word: sign-off}}
+    camera: {focus: window}
+    actions:
+      - {"on": {word: sign-off}, do: tab, sheet: Sign-Off}
+      - {"on": {word: header}, do: move, cell: "Sign-Off!B3"}
+    expect: {"Sign-Off!B3": "Acme Corp.  |  Period: May 2026  |  Period End: 2026-05-31  |  FYE 12-31  |  USD"}
+
+  - id: signoff-metrics
+    narration: >-
+      The close metrics fill in from the other tabs: forty-two tasks, twenty-eight completed,
+      three in progress, none blocked, one not applicable. Zero reconciliation flags, and twelve
+      reconciliations done.
+    caption: {text: "Metrics fill in from every tab", "on": {word: metrics}}
+    camera: {focus: "Sign-Off!B5:D12", zoom: 1.4}
+    actions:
+      - {"on": {word: completed}, do: move, cell: "Sign-Off!C7"}
+      - {"on": {word: blocked}, do: move, cell: "Sign-Off!C9"}
+      - {"on": {word: flags}, do: move, cell: "Sign-Off!C11"}
+      - {"on": {word: twelve}, do: move, cell: "Sign-Off!C12"}
+    expect:
+      "Sign-Off!C6": 42.0
+      "Sign-Off!C7": 28.0
+      "Sign-Off!C8": 3.0
+      "Sign-Off!C9": 0.0
+      "Sign-Off!C10": 1.0
+      "Sign-Off!C11": 0.0
+      "Sign-Off!C12": 12.0
+
+  - id: signoff-je
+    narration: >-
+      Three journal entries posted. That counts entries, not lines, so the pending legal accrual
+      isn't one. No lines fail the entry check, and debits equal credits, so that says yes.
+    caption: {text: "Journal entries checked twice", "on": {word: fail}}
+    camera: {focus: "Sign-Off!B12:D15", zoom: 1.5}
+    actions:
+      - {"on": {word: posted}, do: move, cell: "Sign-Off!C13"}
+      - {"on": {word: fail}, do: move, cell: "Sign-Off!C14"}
+      - {"on": {word: "yes"}, do: move, cell: "Sign-Off!C15"}
+    expect: {"Sign-Off!C13": 3.0, "Sign-Off!C14": 0.0, "Sign-Off!C15": "Yes"}
+
+  - id: signoff-gates
+    narration: >-
+      Then three gates. Period locked comes straight from Setup. Financial statements attached
+      and close package distributed are yes or no picks you make at the end.
+    caption: {text: "Three gates before you sign", "on": {word: gates}}
+    camera: {focus: "Sign-Off!B17:E19", zoom: 1.6}
+    actions:
+      - {"on": {word: locked}, do: move, cell: "Sign-Off!C17"}
+      - {"on": {word: attached}, do: move, cell: "Sign-Off!C18"}
+      - {"on": {word: distributed}, do: move, cell: "Sign-Off!C19"}
+    expect: {"Sign-Off!C17": "No", "Sign-Off!C18": "No", "Sign-Off!C19": "No"}
+
+  - id: signoff-signatures
+    narration: >-
+      Below that are an exception list for anything still open, and signature lines for the
+      preparer, the reviewer and the controller. Print it, sign it, file it.
+    caption: {text: "Print it, sign it, file it", "on": {word: Print}}
+    camera: {focus: "Sign-Off!B21:F34", zoom: 1.2}
+    actions:
+      - {"on": {word: Below}, do: scroll, to: "Sign-Off!A15"}
+      - {"on": {word: exception}, do: move, cell: "Sign-Off!B21"}
+      - {"on": {word: signature}, do: move, cell: "Sign-Off!B31"}
+
+  - id: close
+    narration: >-
+      That's the workbook: the scaffolding for the close. It doesn't compute the technical
+      schedules; my lease, commission and fixed asset workbooks do that part. This one is free
+      at kdeskaccounting.com.
+    caption: {text: "Free at kdeskaccounting.com", "on": {word: free}}
+    camera: {focus: window}
