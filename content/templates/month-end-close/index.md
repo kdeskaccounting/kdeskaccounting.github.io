@@ -3,7 +3,7 @@ title: "Month-End Close Checklist + Tie-Out Workbook (Free Excel Template)"
 description: "Free Excel workbook for SaaS controllers: 42-task close calendar across 5 phases, 18 subledger-to-GL reconciliations with a tie-out tolerance flag, 50-row JE tracker that checks every entry balances, and a printable sign-off page that auto-tabulates close metrics. Built by a SaaS accounting practitioner. No macros."
 summary: "A free 5-tab Excel workbook that holds your entire month-end close in one place — 42 pre-populated tasks, 18 standard subledger reconciliations, JE log with sanity check, and printable sign-off with auto-tabulated close metrics."
 date: 2026-05-26
-lastmod: 2026-11-24
+lastmod: 2026-12-03
 author: "KDesk Accounting"
 ShowToc: true
 TocOpen: true
@@ -35,7 +35,7 @@ faq:
     a: "No. Close-management software gives you workflow, access controls, real-time multi-user collaboration, integration to your GL, evidence storage, and SOX-compliant audit trails. This workbook does none of that — it's an Excel file. If you're an early-stage SaaS company without a software budget for close management, this is a solid stopgap. If you're growing past 25-30 reconciliations or have SOX requirements, evaluate the dedicated tools."
 ---
 
-A complete month-end close workbook in five tabs — free. Built by someone who has run SaaS close cycles at multiple companies and got tired of rebuilding the same checklist in Notion / Google Docs / Smartsheet every time. **Free. Pay What You Want on Gumroad.**
+A month-end close checklist template in Excel: the whole close in five tabs, free. Built by someone who has run SaaS close cycles at multiple companies and got tired of rebuilding the same checklist in Notion / Google Docs / Smartsheet every time. **Free. Pay What You Want on Gumroad.**
 
 [Download the Workbook (Free) →](https://kdeskaccounting.gumroad.com/l/month-end-close-checklist)
 
@@ -43,7 +43,7 @@ This is the scaffolding that holds your close together. The technical schedules 
 
 ---
 
-## What's in the Workbook
+## What's in the Month-End Close Checklist Template
 
 Five tabs. You enter data on Setup, Close Calendar, Reconciliations, and JE Tracker; the Sign-Off page auto-summarizes everything.
 
@@ -130,7 +130,7 @@ Set up for portrait fit-to-page printing. Print it, sign it, file it.
 
 **Day -1 (last business day of the month):** Open the file. Update Current Period on Setup. Skim the Close Calendar — assign Owner and Due Date for each task to the right person on your team.
 
-**Day 1-3:** Your team works through Day 1-3 tasks. Each person updates their Status column as they go. Blocked items go red — visible in the Sunday status meeting.
+**Day 1-3:** Your team works through Day 1-3 tasks. Each person updates their Status column as they go. Blocked items go red — visible in the daily status meeting.
 
 **Day 3-4:** Technical accountants work the ASC 606 / ASC 842 / FA schedules (in those workbooks if you have them). As JEs get posted, log them in the JE Tracker. The Source dropdown distinguishes workbook-generated entries from manual ones. The Balanced? check stays green.
 
@@ -152,15 +152,15 @@ Multi-entity. The Setup is single-company. Multi-entity consolidation, intercomp
 
 ## The Three Paid Workbooks This One Holds Together
 
-If you're tired of rebuilding the technical schedules from scratch each month:
+If you're tired of rebuilding the technical schedules from scratch each month, fixed assets is the lowest-cost place to start. Two of the 18 reconciliations (Fixed Assets — Cost and Accumulated Depreciation) tie to a fixed asset register and its depreciation schedule, and the Fixed Asset Rollforward Workbook builds both, with the journal entries, for $79.
 
 | Workbook | What it does | Price |
 |---|---|---|
-| **[ASC 606 Commission Accrual Workbook](/templates/asc606/)** | Capitalizes and amortizes sales commissions under ASC 340-40. 50 deals, three amortization methods, JE generator, rollforward, reconciliation. | $249 |
-| **[ASC 842 Lease Accounting Workbook](/templates/asc842/)** | ROU asset, lease liability, amortization schedule for operating + finance leases. 20 leases, six-category JE generator. | $249 |
 | **[Fixed Asset Rollforward Workbook](/templates/fixed-assets/)** | 50 capitalized assets, four depreciation methods, JE generator with GL dimension presets, reconciliation to your GL balances. | $79 |
+| **[ASC 842 Lease Accounting Workbook](/templates/asc842/)** | ROU asset, lease liability and amortization schedule for operating, finance and short-term leases. 20 leases, JE generator with eight entries, rollforward, reconciliation. | $249 |
+| **[ASC 606 Commission Accrual Workbook](/templates/asc606/)** | Capitalizes and amortizes sales commissions under ASC 340-40. 50 deals, three amortization methods, JE generator, rollforward, reconciliation. | $249 |
 
-Or run them all on a free browser-based estimate first: **[Free Amortization Calculator →](/calculator/)**
+Or get a free browser-based estimate for leases and commissions first: **[Free Amortization Calculator →](/calculator/)**
 
 ---
 

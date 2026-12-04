@@ -1,9 +1,9 @@
 ---
-title: "Fixed Asset Disposal Journal Entries: Sale, Retirement, Trade-in, and Write-off"
+title: "Fixed Asset Disposal Journal Entries: 7 Worked Examples (Sale, Scrap, Trade-in, Write-off, Theft)"
 date: 2026-05-13
 product: fixed-assets
-lastmod: 2026-05-13
-description: "Complete guide to fixed asset disposal journal entries — sale, retirement, trade-in (ASC 845), write-off, and casualty loss. Worked examples, gain/loss math, commercial-substance test, and the audit evidence your auditor will request."
+lastmod: 2026-12-03
+description: "The journal entry for disposing of a fixed asset, whether or not it is fully depreciated: sold at a gain or a loss, scrapped, traded in (ASC 845), written off or stolen. Seven worked examples with the numbers, and the documents auditors ask for."
 summary: "A practical walkthrough of journal entries for every type of fixed asset disposal. Covers the generic disposal pattern, then steps through sale, retirement, trade-in (with the ASC 845 commercial-substance test), write-off, and casualty loss — each with a worked example and the JE that ties out. Plus the authorization and evidence anchors auditors require."
 tags: ["fixed asset disposal", "disposal journal entry", "ASC 360", "ASC 845", "asset retirement", "trade-in accounting", "asset write-off", "fixed assets", "Excel", "accounting"]
 author: "KDesk Accounting"
@@ -41,6 +41,13 @@ The general pattern:
 
 The math is simple in principle: **Gain or (Loss) = Consideration Received − Net Book Value (NBV)** where NBV = original cost − accumulated depreciation through the disposal date.
 
+### Fully depreciated or not fully depreciated
+
+The entry has the same shape either way. What changes is whether anything is left to recognize.
+
+- **Not fully depreciated.** Net book value is still above zero. Remove the cost and the accumulated depreciation booked through the disposal date; the difference between what you received and the remaining net book value is the gain or loss. If the asset is scrapped for nothing, the whole remaining net book value is a loss.
+- **Fully depreciated.** Accumulated depreciation equals cost less salvage value. With no salvage value, removing the two leaves nothing to recognize, and any proceeds are all gain. With a salvage value still on the books, that amount is the remaining net book value: a loss if the asset is scrapped for nothing, and otherwise the figure the proceeds are compared against.
+
 The complications come from (a) what counts as "consideration received" — particularly with trade-ins, (b) how you handle accumulated depreciation when the disposal falls mid-month, and (c) the audit evidence around the disposal itself. Let's walk through each disposal type.
 
 ---
@@ -49,33 +56,37 @@ The complications come from (a) what counts as "consideration received" — part
 
 This is the cleanest disposal type. You sell the asset, you receive cash, you compare proceeds to NBV, and you book the gain or loss.
 
-**Example.** A delivery vehicle was placed in service on March 1, 2026 at a cost of $42,000 with a $4,200 salvage value, 60-month useful life, SYD depreciation. The vehicle is sold on June 15, 2027 for $32,000 cash.
+**Example.** A delivery vehicle was placed in service on March 1, 2026 at a cost of $42,000 with a $4,200 salvage value, a 60-month useful life, sum-of-years-digits (SYD) depreciation and a full-month convention. The vehicle is sold on June 15, 2027 for $32,000 cash.
 
 - Original cost: **$42,000**
-- Accumulated depreciation through June 15, 2027 (15 full periods under SYD): **$16,420** (computed against $37,800 depreciable base)
-- NBV at disposal: $42,000 − $16,420 = **$25,580**
+- Accumulated depreciation through June 2027: **$15,960**. The depreciable base is $37,800. Year 1 (March 2026 to February 2027) takes 5/15 of it, $12,600. Year 2 takes 4/15, which is $10,080 or $840 a month, and four of those months have run (March to June 2027, with a full month in the month of sale): $3,360.
+- NBV at disposal: $42,000 − $15,960 = **$26,040**
 - Proceeds: **$32,000**
-- Gain on disposal: $32,000 − $25,580 = **$6,420**
+- Gain on disposal: $32,000 − $26,040 = **$5,960**
 
 | Account                        | DR        | CR        |
 |--------------------------------|-----------|-----------|
 | Cash                           | 32,000.00 |           |
-| Accumulated Depreciation — Vehicles | 16,420.00 |           |
+| Accumulated Depreciation — Vehicles | 15,960.00 |           |
 | &nbsp;&nbsp;&nbsp;Vehicles @ cost              |           | 42,000.00 |
-| &nbsp;&nbsp;&nbsp;Gain on Disposal             |           |  6,420.00 |
+| &nbsp;&nbsp;&nbsp;Gain on Disposal             |           |  5,960.00 |
 
-Total debits = $48,420. Total credits = $48,420. Entry balances.
+Total debits = $47,960. Total credits = $47,960. Entry balances.
 
 If the vehicle had been sold for $20,000 instead, the entry flips:
 
 | Account                        | DR        | CR        |
 |--------------------------------|-----------|-----------|
 | Cash                           | 20,000.00 |           |
-| Accumulated Depreciation — Vehicles | 16,420.00 |           |
-| Loss on Disposal               |  5,580.00 |           |
+| Accumulated Depreciation — Vehicles | 15,960.00 |           |
+| Loss on Disposal               |  6,040.00 |           |
 | &nbsp;&nbsp;&nbsp;Vehicles @ cost              |           | 42,000.00 |
 
 Same mechanics, different sign on the gain/loss line.
+
+{{< try-in-excel id="fixed-assets-disposal" title="Get the accumulated depreciation in Excel" href="https://kdeskaccounting.gumroad.com/l/fixed-asset-rollforward-free" label="Download the free 5-asset register" >}}
+The number every disposal entry needs is accumulated depreciation through the disposal date. Enter the vehicle above in the free register (sum-of-years-digits, 60 months, $4,200 salvage, full month) and its Schedule tab shows $15,960 accumulated and $26,040 of net book value at June 2027. It holds five assets and shows 36 months, on straight-line, double-declining or sum-of-years-digits. The [full workbook](/templates/fixed-assets/) ($79) adds the Disposal Log, which works out the gain or loss, and the JE Generator, which writes the entry.
+{{< /try-in-excel >}}
 
 **Audit evidence required.** Bill of sale, deposit confirmation showing the proceeds hit your bank account, signed disposal authorization (typically COO or CFO for assets above your materiality threshold), and the counterparty's name and address.
 
@@ -83,9 +94,9 @@ Same mechanics, different sign on the gain/loss line.
 
 ## 2. Retirement — Asset Scrapped with No Proceeds
 
-A retirement is what you book when an asset reaches end of life and is disposed of for nothing — scrapped, discarded, or simply taken offline. There's no cash. If the asset was fully depreciated, the entry zeros it out and there's no P&L impact. If there's residual NBV at retirement, the remaining NBV becomes a loss.
+A retirement is what you book when an asset reaches end of life and is disposed of for nothing — scrapped, discarded, or simply taken offline. There's no cash. If the asset was fully depreciated with no salvage value, the entry zeros it out and there's no P&L impact. If there's residual NBV at retirement, the remaining NBV becomes a loss.
 
-**Example A — Fully depreciated asset retired.** A $8,000 server bought January 2021 with 60-month useful life, straight-line, was fully depreciated by January 2026. The server is retired and hauled away in May 2026 with no proceeds.
+**Example A — Fully depreciated asset retired.** An $8,000 server bought January 2021 with 60-month useful life, straight-line, was fully depreciated by January 2026. The server is retired and hauled away in May 2026 with no proceeds.
 
 - Original cost: $8,000
 - Accumulated depreciation: $8,000 (fully depreciated)
@@ -100,7 +111,7 @@ A retirement is what you book when an asset reaches end of life and is disposed 
 
 Clean reversal. No income statement impact.
 
-**Example B — Retirement with residual NBV.** A $8,000 server retired with $2,000 of NBV still on the books (only $6,000 accumulated depreciation because it was retired early).
+**Example B — Retirement with residual NBV.** An $8,000 server retired with $2,000 of NBV still on the books (only $6,000 accumulated depreciation because it was retired early).
 
 | Account                        | DR       | CR       |
 |--------------------------------|----------|----------|
@@ -108,7 +119,7 @@ Clean reversal. No income statement impact.
 | Loss on Disposal               | 2,000.00 |          |
 | &nbsp;&nbsp;&nbsp;Servers @ cost               |          | 8,000.00 |
 
-The residual NBV becomes an immediate loss. This is the right answer under ASC 360-10-40-3 — once you decide to dispose of an asset rather than continue using it, you stop depreciating and write off the remainder.
+The residual NBV becomes an immediate loss because the server came out of service with no warning. If you know ahead of time that an asset will be retired early, ASC 360-10-35-47 has you shorten its useful life and depreciate the remaining book value over the months it stays in use (a change in estimate under ASC 250), so it is down to salvage value on the day it stops being used and little or nothing is left to write off.
 
 **Audit evidence required.** Scrap receipt or destruction certificate, authorization signed by the asset owner or department head, and a notation in the asset register stating the reason for early retirement (technology refresh, equipment failure, etc.).
 
@@ -116,14 +127,14 @@ The residual NBV becomes an immediate loss. This is the right answer under ASC 3
 
 ## 3. Trade-in — Asset Exchanged for a New Asset (ASC 845)
 
-Trade-ins are the disposal type most commonly mis-booked. The complication is ASC 845, which governs nonmonetary exchanges. The accounting depends entirely on whether the exchange has **commercial substance**, defined in ASC 845-10-30-4 as an exchange where future cash flows are expected to change significantly as a result of the swap.
+Trade-ins are the disposal type most commonly mis-booked. The complication is ASC 845, which governs nonmonetary exchanges. The accounting depends first on whether the exchange has **commercial substance**, defined in ASC 845-10-30-4 as an exchange where future cash flows are expected to change significantly as a result of the swap.
 
-**The commercial-substance test.** Ask two questions:
+**The commercial-substance test.** Your future cash flows must be expected to change significantly because of the exchange. They are if either of these is true:
 
-1. Does the configuration (risk, timing, amount) of future cash flows of the **new** asset differ significantly from the configuration of the **old** asset's future cash flows?
-2. Is the fair value of the asset received different from the carrying amount of the asset surrendered?
+1. The configuration (risk, timing, amount) of the future cash flows of the asset received differs significantly from that of the asset given up.
+2. The entity-specific value of the asset received (what it is worth to your business in use) differs from that of the asset given up, and the difference is significant relative to the fair values exchanged.
 
-If yes to either, the exchange has commercial substance. Most trade-ins for genuinely different assets — old laptop fleet for a new server rack, old vehicle for a different vehicle class — pass this test easily. Like-kind trades (one model of laptop for the next year's model, used in the same workflow) often **don't** pass it.
+Most trade-ins for genuinely different assets — old laptop fleet for a new server rack, old vehicle for a different vehicle class — pass this test easily. Like-kind trades (one model of laptop for the next year's model, used in the same workflow) often **don't** pass it.
 
 **Why it matters:** with commercial substance, you account for the exchange at **fair value** and recognize the full gain or loss. Without it, you account at **carryover basis** — the new asset is recorded at the NBV of the old asset (plus any cash paid), and no gain is recognized.
 
@@ -144,18 +155,20 @@ If yes to either, the exchange has commercial substance. Most trade-ins for genu
 
 Entry balances at $64,000 on each side.
 
-**Example D — Same trade-in, no commercial substance.** Same numbers, but the new vehicle is a near-identical replacement (like-kind, similar utility, similar future cash flows). Per ASC 845-10-30-3, no gain is recognized; the new vehicle is recorded at carryover basis.
+**Example D — A swap without commercial substance.** The same old vehicle (cost $30,000, accumulated depreciation $24,000, NBV $6,000, fair value $10,000) is swapped with another company for a near-identical vehicle worth $12,000, and you pay $2,000 cash. It does the same job on the same routes, and the cash is 17% of the exchange. Per ASC 845-10-30-3, no gain is recognized; the new vehicle is recorded at carryover basis.
 
-- Carryover basis: NBV of old ($6,000) + cash paid ($30,000) = **$36,000**
+- Carryover basis: NBV of old ($6,000) + cash paid ($2,000) = **$8,000**
 
 | Account                        | DR        | CR        |
 |--------------------------------|-----------|-----------|
-| New Vehicle (carryover basis)  | 36,000.00 |           |
+| New Vehicle (carryover basis)  |  8,000.00 |           |
 | Accumulated Depreciation — Vehicles | 24,000.00 |           |
 | &nbsp;&nbsp;&nbsp;Old Vehicle @ cost            |           | 30,000.00 |
-| &nbsp;&nbsp;&nbsp;Cash                          |           | 30,000.00 |
+| &nbsp;&nbsp;&nbsp;Cash                          |           |  2,000.00 |
 
-No gain recognized, even though the dealer credited $10,000. The book treatment ignores the dealer's trade-in valuation when commercial substance is absent.
+Entry balances at $32,000 on each side. No gain recognized, even though the old vehicle was worth $4,000 more than its book value.
+
+**Cash matters.** When the cash is 25% or more of the fair value of the exchange, the transaction is treated as monetary and recorded at fair value. That covers most dealer trade-ins: in Example C the $30,000 of cash is 75% of the exchange, so the gain is recognized whether or not the vehicles are alike.
 
 **Important asymmetry:** even without commercial substance, **losses** are still recognized if NBV exceeds fair value. ASC 845 doesn't shield you from loss recognition. The "no gain recognition" rule applies one direction only.
 
@@ -163,13 +176,13 @@ No gain recognized, even though the dealer credited $10,000. The book treatment 
 
 ---
 
-## 4. Write-off — Asset Impaired or Destroyed
+## 4. Write-off — Asset Obsolete or Destroyed
 
-A write-off is what you book when an asset becomes unusable without producing proceeds — damaged beyond repair, technologically obsolete and unsellable, or rendered useless by an environmental event short of casualty (a server room flood, for example).
+A write-off is what you book when an asset becomes unusable without producing proceeds — damaged beyond repair, technologically obsolete and unsellable, or destroyed (a server room flood, for example).
 
 The journal entry pattern is similar to a retirement, but with a P&L line for the entire NBV:
 
-**Example.** Laptop fleet purchased January 2026 for $12,000, depreciated $9,000 by November 2026, then destroyed in a server room flood. No insurance recovery.
+**Example.** Laptop fleet placed in service January 2024 for $12,000, straight-line over 36 months with no salvage value. It is destroyed in a server room flood in March 2026, after 27 months and $9,000 of depreciation. No insurance recovery.
 
 | Account                        | DR        | CR        |
 |--------------------------------|-----------|-----------|
@@ -187,7 +200,7 @@ If you later receive insurance proceeds for the destroyed assets, that's a **sep
 
 ## 5. Casualty Loss / Theft
 
-Casualty loss and theft are accounting-wise the same as a write-off but typically route through a **Casualty Loss** account rather than a routine Loss on Disposal, depending on your chart of accounts. The line distinction matters because casualty losses are reported separately on the income statement and disclosed in MD&A if material.
+Casualty loss and theft are accounting-wise the same as a write-off but typically route through a **Casualty Loss** account rather than a routine Loss on Disposal, depending on your chart of accounts. The separate account matters because a material loss that is unusual or infrequent is shown as its own line in income from continuing operations or disclosed in the notes (ASC 220-20).
 
 **Example.** Machinery worth $15,000 (cost), $5,000 accumulated depreciation, stolen from the warehouse. NBV at theft = $10,000. Insurance receivable confirmed at $8,000.
 
@@ -198,7 +211,7 @@ Casualty loss and theft are accounting-wise the same as a write-off but typicall
 | Casualty Loss                  | 2,000.00  |           |
 | &nbsp;&nbsp;&nbsp;Machinery @ cost              |           | 15,000.00 |
 
-When the insurance pays, you reverse the receivable: DR Cash $8,000, CR Insurance Receivable $8,000.
+When the insurance pays, you clear the receivable: DR Cash $8,000, CR Insurance Receivable $8,000.
 
 If you have no insurance, the entire NBV becomes the casualty loss:
 
@@ -220,24 +233,24 @@ A few common mistakes that show up in audit findings around disposals:
 
 **2. Deleting the disposed asset row from the register.** This destroys the audit trail. Auditors will sample disposals during fieldwork and ask to vouch back to the register. If the row is gone, you're scrambling to reproduce documentation. The correct approach: keep the row in the register, mark the asset's status as Disposed, and post the disposal entry separately on the Disposal Log. The asset register row gets "soft-deleted," not removed.
 
-**3. Trade-in commercial-substance assessment skipped entirely.** This is the most common ASC 845 violation in practice. Companies book trade-ins at the dealer's trade-in valuation (recognizing gain) without ever testing whether the exchange has commercial substance. For many like-kind SaaS trades — laptop refresh, server replacement with the same configuration — commercial substance is absent and any "gain" should not be recognized. The fix is a one-paragraph memo at disposal time documenting your assessment. It takes five minutes; skipping it can cost a restatement.
+**3. Trade-in commercial-substance assessment skipped entirely.** This is a common ASC 845 miss. Companies book trade-ins at the dealer's trade-in valuation (recognizing gain) without ever testing whether the exchange has commercial substance. For a like-for-like swap with little or no cash (one server for another of the same configuration), commercial substance is often absent and no gain should be recognized; where cash is 25% or more of the exchange, fair value applies. The fix is a one-paragraph memo at disposal time documenting your assessment. It takes five minutes; skipping it can cost a restatement.
 
 ---
 
 ## How the Fixed Asset Rollforward Workbook Handles Disposals
 
-The [Fixed Asset Rollforward Workbook](/templates/fixed-assets/) ships with a dedicated Disposal Log tab that handles all five disposal types automatically. For each disposal you enter:
+The [Fixed Asset Rollforward Workbook](/templates/fixed-assets/) ships with a dedicated Disposal Log tab that takes all five disposal types. For each disposal you enter:
 
 - Asset ID (dropdown linked to the Register)
 - Disposal date and disposal type (Sale, Retirement, Trade-in, Write-off, Theft-loss)
-- Commercial Substance flag (Y/N/N/A) for trade-ins — drives the ASC 845 treatment
+- Commercial Substance flag (Y/N/N/A) for trade-ins: a record of your ASC 845 assessment
 - Proceeds, Authorization name and date, Evidence Type, Evidence Reference, Counterparty
 
-The workbook automatically calculates Disposal Cost, Accumulated Depreciation at disposal, NBV at disposal, and Gain/(Loss). The JE Generator then renders the disposal entry — DR Cash, DR Accum Depr, CR Asset @ cost, and either DR Loss or CR Gain — period-gated so only in-period disposals appear in the export.
+The workbook automatically calculates Disposal Cost, Accumulated Depreciation at disposal, NBV at disposal, and Gain/(Loss). The JE Generator then renders the disposal entry — DR Cash, DR Accum Depr, CR Asset @ cost, and either DR Loss or CR Gain — period-gated so only in-period disposals appear in the export. It writes that same entry for every disposal type. For a trade-in, enter the trade-in credit as proceeds and book the new asset yourself; without commercial substance, use the carryover-basis entry above instead.
 
-The Reconciliation tab has a dedicated check for the disposal NBV total tying to the Disposal Log sum, which catches missing-row or stale-date errors before they hit the GL.
+The Reconciliation tab ties the register, the rollforward and the schedule to each other after disposals are removed, and a diagnostic counts any disposal dated after the reporting period.
 
-If you're managing a register with more than a handful of disposals per year, the workbook handles the bookkeeping mechanics so you can focus on the audit evidence side. [Get the workbook for $79](https://kdeskaccounting.gumroad.com/l/fixed-asset-rollforward), or [try the free 5-asset version](https://kdeskaccounting.gumroad.com/l/fixed-asset-rollforward-free) first to see how the Disposal Log feeds the JE Generator and Reconciliation on your own data.
+If you're managing a register with more than a handful of disposals per year, the workbook handles the bookkeeping mechanics so you can focus on the audit evidence side. [Get the workbook for $79](https://kdeskaccounting.gumroad.com/l/fixed-asset-rollforward), or [try the free 5-asset version](https://kdeskaccounting.gumroad.com/l/fixed-asset-rollforward-free) first: it has the register and the month-by-month depreciation schedule, so you can check its numbers against your own assets before you buy. The Disposal Log, JE Generator and Reconciliation are in the full workbook.
 
 ---
 

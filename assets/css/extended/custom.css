@@ -1031,6 +1031,23 @@ strong, b { font-weight: 600; }
 .kd-pcta .kd-btn { padding: 10px 14px; font-size: 14px; }
 @media (max-width: 600px) { .kd-pcta__actions { width: 100%; } .kd-pcta .kd-btn { flex: 1 1 100%; } }
 
+/* In-post offer after a worked example (shortcode try-in-excel) */
+.kd-try {
+  margin: 28px 0 32px;
+  padding: 18px 20px;
+  background: var(--sheet);
+  border: 1px solid var(--rule-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: 0;
+}
+.kd-try__title { font-family: var(--serif); font-weight: 500; font-size: 20px; line-height: 1.25; color: var(--ink); margin: 0 0 8px; }
+.kd-try__body p { margin: 0 0 14px; }
+.post-content .kd-try p.kd-try__title { margin: 0 0 8px; }
+.post-content .kd-try p.kd-try__action { margin: 0; }
+.kd-try .kd-btn { padding: 10px 14px; font-size: 14px; }
+.post-content .kd-try a.kd-btn, .post-content .kd-try a.kd-btn:hover { text-decoration: none; box-shadow: none; }
+@media (max-width: 600px) { .kd-try .kd-btn { display: block; text-align: center; } }
+
 .kd-email-cta {
   margin: 56px 0 16px;
   padding: 28px 28px 26px;

@@ -2,7 +2,7 @@
 title: "ASC 842 Journal Entries: Operating and Finance Lease Examples"
 date: 2026-03-11
 product: asc842
-lastmod: 2026-09-06
+lastmod: 2026-12-03
 description: "ASC 842 journal entries with real numbers — initial recognition, monthly operating lease expense, monthly finance lease (depreciation + interest), and termination. Side-by-side debit/credit examples for both lease types."
 summary: "ASC 842 journal entries trip up even experienced controllers. The initial recognition entry, the monthly operating lease expense, and the finance lease split between depreciation and interest all follow specific patterns. Here's an ASC 842 lease accounting example with every entry you need, with real numbers."
 tags: ["ASC 842", "lease accounting", "journal entries", "operating lease", "finance lease", "Excel template", "GAAP"]
@@ -107,6 +107,10 @@ DR  Lease Liability             3,896
 
 The ROU asset balance decreases by the principal portion each month. By the end of the lease, both the liability and the ROU asset reach $0.
 
+{{< try-in-excel id="asc842-je" title="Run this lease in Excel" href="https://kdeskaccounting.gumroad.com/l/gljxc" label="Download the free 3-lease workbook" >}}
+Type the lease above over one of the sample leases in the free workbook: operating, $5,000 a month, 60 months, 5%, with Payment Timing set to End of month (the file defaults to Beginning of month) and no free rent, escalation, initial direct costs or incentives. It returns the same $264,954 liability and the same schedule, month by month, for the first 36 months (interest $1,104 and principal $3,896 in month 1). The [full workbook](/templates/asc842/) ($249) writes these entries for up to 20 leases, using your GL codes.
+{{< /try-in-excel >}}
+
 ---
 
 ## Monthly Finance Lease Entries
@@ -143,7 +147,7 @@ DR  Depreciation Expense        2,175      (104,401 ÷ 48 months)
 
 Total Month 1 expense: **$609 interest + $2,175 depreciation = $2,784**
 
-By Month 48, interest expense will be near $0 and total expense will be just $2,175 — noticeably lower than early periods.
+By Month 48, interest expense is down to about $15 and total expense is about $2,190 — noticeably lower than early periods.
 
 ---
 
@@ -180,11 +184,11 @@ DR  Loss on Lease Termination   6,196
 
 ## Common Mistakes
 
-**1. Using the rate implicit in the lease instead of the IBR**
-Most lessees don't know the implicit rate. Default to the IBR unless you can calculate the implicit rate with confidence.
+**1. Using a rate you can't support as the rate implicit in the lease**
+ASC 842 uses the rate implicit in the lease when it is readily determinable. Most lessees can't determine it, because it depends on the lessor's numbers, so they use the IBR.
 
-**2. Forgetting to remeasure on variable rate leases**
-If your lease payments change based on a benchmark rate, you must remeasure the liability when the rate changes.
+**2. Remeasuring the liability every time an index or rate moves**
+Under ASC 842, a change in the index or rate your payments depend on does not by itself trigger remeasurement. The difference is variable lease cost in the period incurred; you update to the current rate only when the liability is remeasured for another reason, such as a change in lease term (ASC 842-10-35-4 and 35-5). IFRS 16 does remeasure, which is where the confusion comes from.
 
 **3. Treating operating lease ROU amortization as a separate line**
 Operating lease ROU amortization is a **plug** — it's not separately disclosed. The only P&L line is "Lease Expense."

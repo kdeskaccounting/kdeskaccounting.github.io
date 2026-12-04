@@ -1,9 +1,9 @@
 ---
 title: "ASC 842 Lease Accounting Excel Template (Free 3-Lease Version + Full 20-Lease Workbook)"
-description: "ASC 842 lease accounting in Excel, without enterprise software: a free 3-lease template and the full 20-lease workbook. Operating, finance and short-term leases, escalating rent and free rent, journal entries, rollforward and disclosure table. No macros, no subscription."
+description: "ASC 842 lease amortization schedules in Excel, without enterprise software: a free 3-lease template, and the full 20-lease workbook with journal entries, rollforward and disclosure table. Operating, finance and short-term leases, escalating rent and free rent. No macros, no subscription."
 summary: "The ASC 842 Lease Accounting Workbook handles your full lease portfolio — ROU asset calculation, lease liability amortization, escalating rent and free rent, period journal entries, balance sheet rollforward, and disclosure table — in a single Excel file you can trace and tie out."
 date: 2026-03-16
-lastmod: 2026-11-24
+lastmod: 2026-12-03
 author: "KDesk Accounting"
 ShowToc: true
 TocOpen: true
@@ -41,6 +41,8 @@ faq:
     a: "Modifications aren't automated. A modification that isn't accounted for as a separate contract is remeasured as of its effective date, and changing a lease's inputs recalculates its whole history, so keep a copy of your closed periods before editing a lease."
   - q: "Can I use it for IFRS 16?"
     a: "The underlying PV math and amortization logic is identical. Classify all leases as Finance and the workbook produces depreciation and interest output consistent with IFRS 16 treatment. Income statement presentation and cash flow classification differ between ASC 842 and IFRS 16, but the schedule mechanics are the same."
+  - q: "Is there a free lease amortization schedule template?"
+    a: "Yes. The free 3-lease version calculates the lease liability and ROU asset for each lease and shows its amortization schedule for the first 36 months: beginning liability, interest, payment, principal and ending liability, with the ROU asset alongside. The full workbook runs 20 leases, shows 120 months, and adds the journal entries, rollforward, disclosure table and reconciliation."
   - q: "Does it calculate ASC 842 transition (adoption) entries?"
     a: "No. Each lease is measured from its commencement date, and the JE Generator books the commencement entry (JE-008) in the month a lease starts. Transition adjustments — remaining payments at adoption, prepaid or accrued rent moved into the ROU asset — are made by hand."
   - q: "Does it depreciate a finance lease over the asset's useful life?"
@@ -53,7 +55,7 @@ faq:
 
 **Stop paying for lease accounting software when all you need are schedules you can trace and tie out.**
 
-KDesk gives controllers a structured Excel workbook for operating, finance and short-term leases: ROU asset and liability calculations, escalating rent and free rent, monthly journal entries, balance sheet rollforwards and disclosure support.
+KDesk gives controllers a structured Excel workbook for operating, finance and short-term leases: ROU asset and liability calculations, monthly lease amortization schedules, escalating rent and free rent, monthly journal entries, balance sheet rollforwards and disclosure support.
 
 No subscription. No new software platform. No black-box calculations.
 
@@ -83,9 +85,9 @@ One row per lease: name, type (operating, finance or short-term exempt), asset c
 
 One row per lease, one column per month, out to 360 months. Each month is filled in from Lease Data with free rent and escalations applied, and every calculation in the workbook reads from this tab. If a lease doesn't follow a neat pattern, type the actual payment over any month: typed months turn orange so you can see what was overridden.
 
-### Lease Schedule
+### Lease Schedule (the lease amortization schedule)
 
-Pick any lease from the dropdown to see its amortization table for the first 120 months: beginning liability, interest, payment, principal, ending liability, and the ROU asset roll (single lease cost for operating leases; depreciation and interest for finance leases). Each month's closing balance is the next month's opening balance, and the liability and ROU asset both close to zero at the end of the term.
+Pick any lease from the dropdown to see its amortization schedule for the first 120 months: beginning liability, interest, payment, principal, ending liability, and the ROU asset roll (single lease cost for operating leases; depreciation and interest for finance leases). Each month's closing balance is the next month's opening balance, and the liability and ROU asset both close to zero at the end of the term.
 
 ### JE Generator
 
@@ -215,6 +217,9 @@ Not ready to buy? [Try the free 3-lease version](https://kdeskaccounting.gumroad
 
 **Does it handle both operating and finance leases?**
 Yes. Each lease in Lease Data has a type dropdown: operating, finance or short-term exempt. The amortization schedule, JE Generator, and rollforward all adjust automatically.
+
+**Is there a free lease amortization schedule template?**
+Yes. The free 3-lease version calculates the lease liability and ROU asset for each lease and shows its amortization schedule for the first 36 months: beginning liability, interest, payment, principal and ending liability, with the ROU asset alongside. The full workbook runs 20 leases, shows 120 months, and adds the journal entries, rollforward, disclosure table and reconciliation.
 
 **Does it work on a Mac?**
 Yes. The workbook uses pure Excel formulas — no VBA macros, no Windows-only features. It works on Excel 2016, Excel 365, and Excel for Mac.

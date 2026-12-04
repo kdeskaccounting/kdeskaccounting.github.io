@@ -1,0 +1,12 @@
+{{/* In-post offer placed right after a worked example: the free workbook that reproduces the
+     numbers the reader has just read. The body is Markdown.
+     {{< try-in-excel id="asc842-je" title="Run this lease in Excel"
+         href="https://kdeskaccounting.gumroad.com/l/gljxc" label="Download the free 3-lease workbook" >}}
+     Body text.
+     {{< /try-in-excel >}}
+     Every number in the body must be one the linked free file returns: check it in the file first. */}}
+<aside class="kd-try" data-kd-try="{{ .Get "id" | default "post" }}">
+  <p class="kd-try__title">{{ .Get "title" }}</p>
+  <div class="kd-try__body">{{ .Inner | .Page.RenderString (dict "display" "block") }}</div>
+  <p class="kd-try__action"><a class="kd-btn kd-btn--primary" href="{{ .Get "href" }}" target="_blank" rel="noopener">{{ .Get "label" }}</a></p>
+</aside>
